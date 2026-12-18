@@ -20,7 +20,8 @@ Your prompt gives you the question or the change.
    - Admin GraphQL operations (`admin.graphql(` calls, `.graphql` files): what each reads or mutates
    - shared code other features also use (say which features)
 3. **Tests**: existing test files and their full names (vitest: `describe` titles and the test title), Function fixtures in each extension's `tests/fixtures/`.
-4. **Disagreements**: anywhere the code does something an archived scenario doesn't say, or the reverse.
+4. **Logic copied from the client's theme** (the ticket says to match or replicate it): read the theme repo `appspec/project.md` § Theme logic names, and give each rule with its theme `file:line` (counts, thresholds, dates, which options exist). No theme path → say "Unknown: ask the dev for the theme repo", never rules read off the live page.
+5. **Disagreements**: anywhere the code does something an archived scenario doesn't say, or the reverse.
 
 ## Rules
 

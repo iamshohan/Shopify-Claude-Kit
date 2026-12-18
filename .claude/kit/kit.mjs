@@ -6,7 +6,7 @@
 // kit-notes.md). Also reads the guard's _guard.jsonl and writes kit/probe.*.js.
 import { existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { join, dirname, relative } from 'node:path';
+import { join, dirname, relative, resolve } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import {
   ROOT, KIT_DIR, LOGS, KIT_VERSION, STAGES, stagesFor, THEME_DIRS, MERCHANT_JSON, print, fail, parseArgs, normKey, now, run, git, currentBranch,
@@ -26,11 +26,17 @@ const HELP = `Usage: node .claude/kit/kit.mjs <verb> ...
   done <KEY> <stage> [--answer "TEXT"]
                                          finish the current stage; gate stages need --answer with the dev's words
   back <KEY> <stage> --reason "TEXT"     reopen an earlier stage (plan changes, QA failures, client feedback)
+  back <KEY> build --quick --reason "TEXT"
+                                         a follow-up from qa, accept, handoff or done (a QA bug sheet, a client comment, a
+                                         small fix): same branch, no re-plan, no outside check; handoff writes only the delta
   set <KEY> name=value [name=value ...]  record a fact: {SETTABLE}
   qa-row <KEY> <#> [--measured T] [--how T] [--verdict PASS|FAIL|NOT TESTED|BLOCKED]
                                          fill one row of report.md § Criteria (no hand-edited tables, no heredocs);
                                          PASS and FAIL need --measured and --how, on a draft at HEAD
   qa-row <KEY> <#,#,...> --carry "WHY"   keep PASS rows measured on an earlier commit: why the new commits can't affect them
+  qa-add <KEY> --source followup|blind --criterion T --expected T [--measured T --how T --verdict V]
+                                         add a § Criteria row beyond the plan (a follow-up's bug or comment, a blind QA
+                                         criterion); --file rows.json adds a batch: [{ criterion, expected, verdict?, measured?, how? }]
   design-audit <KEY> <viewport>          exact design mode: write the file QA runs to check every design-checks.json value
   reach <KEY>                            files in plan.md § Files that reach beyond the feature (merchant JSON, layout,
                                          snippets, sections and assets used elsewhere, files .shopifyignore excludes);
@@ -398,17 +404,24 @@ function handoffTextProblems(key, st) {
   const clientRows = (table.match(/client['’]?s call/gi) || []).length;
   // A row QA didn't PASS is named in the PR, so nobody reads "works" where it wasn't verified (GSD-80's on/off switch).
   const notVerified = Object.entries(st.qa?.rows || {}).filter(([, r]) => r.verdict && r.verdict !== 'PASS').map(([n]) => n);
-  const unnamed = notVerified.filter((n) => !new RegExp(`#${n}\\b`).test(pr));
+  // A follow-up's PR text is its delta, under § Handoff → Follow-up <n>.
+  const followUp = st.followUp?.delta ? sectionLines(read(join(LOGS, key, 'report.md')), `### Follow-up ${st.followUp.round}`).filter(Boolean).join('\n') : '';
+  const named = rowsNamed(`${pr}\n${followUp}`);
+  const unnamed = notVerified.filter((n) => !named.has(n));
+  // GitHub turns "#7" into a link to issue or PR 7.
+  const hashRows = [...`${pr}\n${followUp}`.matchAll(/(?<![\w&/])#(\d+)\b/g)].map((m) => m[1]).filter((n) => st.qa?.rows?.[n]);
   return [
+    st.followUp?.delta && !followUp && `write report.md § Handoff → ### Follow-up ${st.followUp.round}: only what this follow-up changed (the rows it fixed, each with its result), the PR update and the reply for Jira. The rest of § Handoff stays as it was`,
+    hashRows.length && warn(`the PR names QA rows as #n (${[...new Set(hashRows)].map((n) => `#${n}`).join(', ')}), which GitHub links to issue or PR n: write "row n"`),
     hasHeading(key, 'report.md', '### What differs from what was asked') && missing.length && `report.md § Handoff → What differs from what was asked has no row for ${missing.join(', ')} (from plan.md → Differs and brief.md's "Client's call" questions): say what the client gets instead, in their words`,
     hasHeading(key, 'report.md', '### What differs from what was asked') && clientRows < decidedForClient && warn(`plan.md → Decided for you has ${decidedForClient} decision(s) marked "(client's call)", and What differs from what was asked has ${clientRows} row(s) with "client's call" as its Ref: give each its own row, in the client's words, so the Jira comment tells them`),
-    unnamed.length && `the PR doesn't name the QA rows that weren't verified (${unnamed.map((n) => `#${n}`).join(', ')}): list each with its verdict, so the PR claims nothing QA didn't show`,
+    unnamed.length && `the PR doesn't name the QA rows that weren't verified (${unnamed.map((n) => `row ${n}`).join(', ')}): list each as "row n" with its verdict, so the PR claims nothing QA didn't show`,
     filled(key, 'report.md', '## Handoff') && !jira.trim() && 'write report.md § Handoff → Jira comment',
     jira.trim() && notTold.length && `the Jira comment doesn't tell the client about ${notTold.join(', ')}: add each row of What differs from what was asked, in their words, with its AC`,
     /\.claude[\\/]logs|\b(report|plan|brief)\.md\b/i.test(`${pr}\n${jira}`) && warn('the PR or the Jira comment points to the kit\'s files (.claude/logs/…, report.md, plan.md), which git ignores: paste what reviewers need inline'),
     st.draft?.route === 'github' && jira.trim() && !/\bsav(e|ing)\b/i.test(jira) && warn('the draft is GitHub-connected: the Jira comment should ask reviewers not to press Save in its theme editor (each save becomes a commit on the branch under review)'),
     // That the outcome-checker ran is a fact (its result is recorded); its "Client surprises:" line is wording.
-    ...(hasHeading(key, 'report.md', '### Client check') && !smallFix(key, st) && filled(key, 'report.md', '## Handoff') ? [
+    ...(hasHeading(key, 'report.md', '### Client check') && !smallFix(key, st) && !st.followUp?.delta && filled(key, 'report.md', '## Handoff') ? [
       (!check.trim() || SKIPPED.test(check)) && `report.md § Handoff → Client check ${check.trim() ? 'says it was skipped as a small fix, but this task isn\'t one' : 'is empty'}: run the outcome-checker agent (mode handoff), fix the Jira comment by it, and record its result there`,
       check.trim() && !SKIPPED.test(check) && !/Client surprises\s*:/i.test(check) && warn('report.md § Handoff → Client check has no "Client surprises:" line: if that isn\'t the outcome-checker\'s handoff pass, run it (mode handoff) and record its line'),
     ] : []),
@@ -435,7 +448,7 @@ function retroSignals(key, st) {
     .filter((g) => g && !g.gate && g.at >= from && g.at <= to && ours(g.branch)).map((g) => `${g.at.slice(0, 16)} [${g.kind || 'deny'}] ${g.reason.slice(0, 110)} ← ${g.command.slice(0, 90)}`);
   const verdicts = tableRows(key, 'report.md', '## Criteria').map(rowVerdict).filter((v) => v && v !== 'PASS');
   return {
-    loopsBack: events.filter((e) => e.event === 'back').map((e) => `${e.from} → ${e.to}: ${e.reason}`),
+    loopsBack: events.filter((e) => e.event === 'back').map((e) => `${e.quick ? 'follow-up ' : ''}${e.from} → ${e.to}: ${e.reason}`),
     refusedStages: Object.entries(refused).map(([s, m]) => `${s} ×${events.filter((e) => e.event === 'refused' && e.stage === s).length}: ${[...new Set(m)].slice(0, 3).join(' / ')}`),
     guardBlocks,
     qaNotPassed: verdicts.length ? Object.entries(countOf(verdicts)).map(([v, n]) => `${n} ${v}`).join(', ') : 'none',
@@ -506,6 +519,8 @@ const EXIT_CHECKS = {
       stale && `theme check last ran on other theme files than the branch has now (at ${short(check.head)}${check.dirty ? ' with uncommitted changes' : ''}). Run shopify.mjs check <KEY> again`,
       !stale && check?.introducedErrors > 0
         && `theme check's last run (${short(check.head)}${check.dirty ? ' with uncommitted changes' : ''}) found ${check.introducedErrors} errors this branch introduced. Fix them (fix mode), then run check again`,
+      !stale && check?.preexistingErrorFiles?.length
+        && warn(`Shopify may reject ${check.preexistingErrorFiles.join(', ')} on upload: theme check found errors there that predate this branch, and Shopify checks the whole file`),
     ];
   },
   draft: (key, st) => {
@@ -537,8 +552,13 @@ const EXIT_CHECKS = {
     const carried = stalePasses(rec, head);
     const oneSided = st.type === 'bugfix'
       ? reproRows(tableRows(key, 'plan.md', '## QA criteria')).map((r) => cells(r)[0]).filter((n) => rec[n]?.verdict === 'PASS' && !bothSides(rec[n].measured)) : [];
+    const added = Object.entries(st.qa?.added || {});
+    const addedOpen = added.filter(([n]) => !rec[n]?.verdict).map(([n]) => n);
+    const roundRows = st.followUp ? added.filter(([, r]) => r.source === 'followup' && r.at >= st.followUp.at) : [];
     return [
       missing.length && `plan criteria ${missing.join(', ')} have no verdict recorded with kit.mjs qa-row`,
+      addedOpen.length && `rows ${addedOpen.join(', ')} (added with qa-add) have no verdict: measure each and record it with kit.mjs qa-row`,
+      st.followUp && !roundRows.length && `follow-up ${st.followUp.round} has no rows: record each bug or comment it fixes with kit.mjs qa-add <KEY> --source followup --criterion "…" --expected "…" (a batch: --file), then measure them`,
       draftBehind(st),
       changed.length && `plan criteria ${changed.join(', ')} changed in plan.md after they were measured: measure them again with kit.mjs qa-row (it takes the new text from the plan)`,
       handWritten.length && `rows ${handWritten.join(', ')} in report.md don't show the verdict kit.mjs qa-row recorded (typed in, edited or blanked by hand). Record each with kit.mjs qa-row <KEY> <#> --measured "…" --how "…" --verdict …`,
@@ -773,10 +793,36 @@ function unprovenProblems(key) {
 }
 
 /**
- * Whether the dev's Gate 2 answer names row n as "#n". A bare number isn't a name: the option "Accept, I'll do the 2
- * checks" would name row 2, and "go live on 4 Dec" row 4.
+ * QA row numbers a text names: "#7", "#15,16,19", "row 8", "rows 15, 16 and 19", or a bare list of two or more ("15, 16,
+ * 19"). A single bare number isn't a name: "Accept, I'll do the 2 checks" would name row 2, "go live on 4 Dec" row 4.
+ * A bare list needs a space after each comma, so a price like "19,99" names nothing.
  */
-const namesRow = (answer, n) => new RegExp(`#${n}(?!\\d)`).test(answer || '');
+function rowsNamed(text) {
+  const out = new Set();
+  const t = String(text || '');
+  for (const m of t.matchAll(/(?:#|\brows?\s*#?)\s*(\d+(?:\s*(?:,|&|\band\b)\s*#?\d+)*)/gi)) for (const d of m[1].matchAll(/\d+/g)) out.add(d[0]);
+  for (const m of t.matchAll(/\b\d+(?:\s*,\s+\d+)+\b/g)) for (const d of m[0].matchAll(/\d+/g)) out.add(d[0]);
+  return out;
+}
+const namesRow = (answer, n) => rowsNamed(answer).has(String(n));
+
+/** Tasks started before this version run without the checks it added (hasHeading's rule, for state instead of a template). */
+const startedAtLeast = (st, min) => {
+  const a = String(st?.kitVersion || '0').split('+')[0].split('.').map(Number);
+  const b = min.split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i];
+  return true;
+};
+
+/**
+ * The blind QA agent's rows (VSD-384: 20 own rows passed, then the QA team found the Back button and two app links landing
+ * on another market). Not for a small fix or a follow-up round; the dev can waive it in their own words.
+ */
+function blindOwed(key, st, answer) {
+  if (answer || st.followUp?.delta || smallFix(key, st) || !startedAtLeast(st, '1.18.0')) return false;
+  if (Object.values(st.qa?.added || {}).some((r) => r.source === 'blind')) return false;
+  return 'no blind QA rows: run the blind-qa agent (the ticket, design.md, the preview and the viewports; never the plan or your rows), then record its table in one call: kit.mjs qa-add <KEY> --source blind --file .claude/logs/<KEY>/blind.json. Skipped only if the dev says so: done <KEY> qa --answer "<their words>"';
+}
 
 /** A FAIL is fixed, or the dev accepts it by name: "Accept, I'll do the 1 check" took GSD-80's open FAIL along. */
 function openFails(st, answer) {
@@ -797,8 +843,9 @@ function unprovenUntested(key, st, answer) {
  */
 function qaProgress(key, st) {
   if (kindOf(st) === 'investigation' || !['build', 'draft', 'qa'].includes(st.stage)) return null;
-  const total = planCriteria(key).size;
-  const measured = Object.keys(st.qa?.rows || {}).length;
+  const plan = planCriteria(key);
+  const total = plan.size;
+  const measured = [...plan.keys()].filter((n) => st.qa?.rows?.[n]).length;
   return total ? `QA: ${measured} of ${total} criteria measured${measured < total ? ', so the build is unchecked' : ''}` : null;
 }
 
@@ -842,6 +889,12 @@ function summaryLines(key, st, cfg) {
   if (st.featurePrefix || st.qa?.paths?.length) lines.push(`Feature prefix: ${st.featurePrefix || '—'} · QA paths: ${st.qa?.paths?.join(', ') || '—'}`);
   if (st.baseTheme) lines.push(`Base theme: ${st.baseTheme} stands in for live (live is a campaign theme): drift checks, the draft copy and QA's comparison use it.`);
   if (qaProgress(key, st)) lines.push(qaProgress(key, st));
+  if (st.followUp) {
+    lines.push(`FOLLOW-UP ${st.followUp.round} (quick, from ${st.followUp.from}): ${st.followUp.reason}. On ${st.branch}: record each bug or comment as a row first `
+      + `(kit.mjs qa-add ${key} --source followup --criterion "…" --expected "…", or a batch with --file), fix them in fix mode, check, push, and re-measure the new rows `
+      + `and the rows on pages the fix touches (carry the rest with a reason). No re-plan${st.followUp.delta ? ', outside check or blind QA; Gate 2 is the dev\'s yes; '
+        + `handoff writes only report.md § Handoff → ### Follow-up ${st.followUp.round}.` : '; QA and the handoff run as usual.'}`);
+  }
   if (st.type === 'abtest') lines.push(`A/B (variation and code: brief.md): tool ${st.abtest?.tool || '?'} · running ${st.abtest?.running || '?'}${st.abtest?.reference ? ` · force link ${st.abtest.reference}` : ''}`);
   if (hasDesign(st)) lines.push(`Design: Figma ${st.design.figma} (values in design.md)${st.design.mode ? ` · ${st.design.mode} mode${st.design.mode === 'exact' ? ': QA runs kit.mjs design-audit per viewport' : ': QA checks layout and visibility'}` : ''}`);
   const standing = standingChrome(cfg);
@@ -882,7 +935,9 @@ function runSummary(key, st) {
     key, kind: kindOf(st), type: st.type, stage: st.stage, owner: st.owner?.name, kitVersion: st.kitVersion,
     startedAt: st.createdAt, lastUpdate: st.updatedAt, elapsedMinutes: minutes(st.createdAt, st.updatedAt),
     minutesPerStage: perStage,
-    loopsBack: events.filter((e) => e.event === 'back').map((e) => `${e.from} → ${e.to}: ${e.reason}`),
+    loopsBack: events.filter((e) => e.event === 'back' && !e.quick).map((e) => `${e.from} → ${e.to}: ${e.reason}`),
+    followUps: events.filter((e) => e.event === 'back' && e.quick).map((e) => `${e.at.slice(0, 16)} from ${e.from}: ${e.reason}`),
+    qaRowsAdded: countOf(Object.values(st.qa?.added || {}).map((r) => r.source)),
     gates: Object.fromEntries(Object.entries(st.gates || {}).map(([g, v]) => [g, `${v.at.slice(0, 16)} "${v.answer}"`])),
     qaVerdicts: verdicts,
     storeChanges: (st.mutations || []).map((m) => `${m.at.slice(0, 16)} ${String(m.file).split(/[\/]/).pop()} → ${m.ids.join(', ') || 'no ids'}${m.userErrors?.length ? ' (errors)' : ''}`),
@@ -906,6 +961,11 @@ function selftest() {
     Boolean(openFails({ qa: { rows: { 2: { verdict: 'FAIL' } } } }, 'Accept, I\'ll do the 2 checks')), Boolean(openFails({ qa: { rows: { 4: { verdict: 'FAIL' } } } }, 'go live on 4 Dec')),
     Boolean(openFails({ qa: { rows: { 1: { verdict: 'FAIL' } } } }, 'Accept, #12 untested')),
   ], [true, 0, true, true, true]);
+  eq('rowsNamed: "#15,16,19", "rows 15, 16 and 19", "row 8" and a bare list name rows; a price or a single bare number doesn\'t', [
+    [...rowsNamed('Accept #15,16,19')], [...rowsNamed('rows 15, 16 and 19 are fine')], [...rowsNamed('Accept 15, 16, 19')], [...rowsNamed('row 8 is mine')],
+    [...rowsNamed('price 19,99 ok, I\'ll do the 2 checks')], [...rowsNamed('#3 and #5')],
+  ], [['15', '16', '19'], ['15', '16', '19'], ['15', '16', '19'], ['8'], [], ['3', '5']]);
+  eq('startedAtLeast compares versions as numbers', [startedAtLeast({ kitVersion: '1.18.0' }, '1.18.0'), startedAtLeast({ kitVersion: '1.9.9' }, '1.18.0'), startedAtLeast({ kitVersion: '1.20.1' }, '1.18.0'), startedAtLeast({}, '1.18.0'), startedAtLeast({ kitVersion: '1.17.0+1cda468-dirty' }, '1.18.0')], [true, false, true, false, false]);
   eq('parseArgs values', parseArgs(['done', 'ABC-1', 'approve', '--answer', 'use a block']), { _: ['done', 'ABC-1', 'approve'], flags: { answer: 'use a block' } });
   eq('storefrontPath plain', storefrontPath('cart'), '/cart');
   eq('storefrontPath home', storefrontPath('home'), '/');
@@ -1128,7 +1188,8 @@ switch (verb) {
     const def = stages[stageIndex(stage, st)];
     const answer = typeof flags.answer === 'string' ? flags.answer.trim() : '';
     if (def.gate && !answer) fail(`"${stage}" is a gate (${def.gate}). Ask the dev, then record their words: --answer "..."`);
-    const found = [...(EXIT_CHECKS[stage]?.(key, st) || []), stage === 'accept' && unprovenUntested(key, st, answer), stage === 'accept' && openFails(st, answer)].filter(Boolean);
+    const found = [...(EXIT_CHECKS[stage]?.(key, st) || []), stage === 'qa' && blindOwed(key, st, answer),
+      stage === 'accept' && unprovenUntested(key, st, answer), stage === 'accept' && openFails(st, answer)].filter(Boolean);
     const missing = found.filter((m) => typeof m === 'string');
     const warnings = found.filter((m) => m.warn).map((m) => m.warn.replaceAll('<KEY>', key));
     const worth = (title) => (warnings.length ? `\n${title}\n${warnings.map((w) => `- ${w}`).join('\n')}` : '');
@@ -1144,6 +1205,10 @@ switch (verb) {
     // The commit QA measured: handoff checks that the branch it pushes is still this one.
     if (stage === 'qa') st.qa = { ...st.qa, commit: ref(`refs/heads/${st.branch}`) };
     st.history.push({ at: now(), event: 'done', stage, answer: answer || undefined, warnings: warnings.length ? warnings.map((w) => w.slice(0, 160)) : undefined });
+    if (stage === 'handoff' && st.followUp) {
+      st.followUps = [...(st.followUps || []), { ...st.followUp, endedAt: now() }];
+      delete st.followUp;
+    }
     const next = stages[stageIndex(stage, st) + 1];
     st.stage = next ? next.name : 'done';
     writeState(key, st);
@@ -1179,14 +1244,25 @@ switch (verb) {
     if (to === -1) fail(`Unknown stage "${target}". Stages: ${stages.map((s) => s.name).join(', ')}`);
     if (to >= from) fail(`"${target}" isn't earlier than the current stage "${st.stage}".`);
     if (typeof flags.reason !== 'string' || !flags.reason.trim()) fail('Say why: --reason "..."');
+    // A follow-up is feedback on what QA or the client saw: the dev asked for it, so the fix-round cap doesn't count it.
+    const quick = Boolean(flags.quick);
+    if (quick && (target !== 'build' || !['qa', 'accept', 'handoff', 'done'].includes(st.stage))) {
+      fail(`--quick is a follow-up after QA: back ${key} build --quick from qa, accept, handoff or done (now: ${st.stage}). A changed requirement goes back to plan instead.`);
+    }
+    if (quick && !st.branch) fail(`${key} has no task branch recorded, so there is nothing to follow up on.`);
     // QA fixes failures inside the plan on its own, at most 2 rounds since the plan was approved; a third is the dev's call.
     const approvedAt = [...st.history].reverse().find((e) => e.event === 'done' && e.stage === 'approve')?.at || '';
-    const qaRounds = st.history.filter((e) => e.event === 'back' && e.to === 'build' && ['qa', 'accept'].includes(e.from) && e.at > approvedAt).length;
-    if (target === 'build' && ['qa', 'accept'].includes(st.stage) && qaRounds >= 2 && typeof flags.answer !== 'string') {
+    const qaRounds = st.history.filter((e) => e.event === 'back' && !e.quick && e.to === 'build' && ['qa', 'accept'].includes(e.from) && e.at > approvedAt).length;
+    if (!quick && target === 'build' && ['qa', 'accept'].includes(st.stage) && qaRounds >= 2 && typeof flags.answer !== 'string') {
       fail(`This would be fix round ${qaRounds + 1} since the plan was approved. After 2 rounds the dev decides: ask them, then run back again with --answer "<their words>".`);
     }
     for (const s of stages.slice(to)) delete st.gates[s.name];
-    st.history.push({ at: now(), event: 'back', from: st.stage, to: target, reason: flags.reason.trim() });
+    st.history.push({ at: now(), event: 'back', from: st.stage, to: target, reason: flags.reason.trim(), ...(quick ? { quick: true } : {}) });
+    // More feedback before this follow-up's handoff joins the same round.
+    // Before the first handoff a follow-up is a fix round with rows: blind QA and the full handoff still apply.
+    if (quick) st.followUp ||= { round: (st.followUps?.length || 0) + 1, at: now(), from: st.stage, reason: flags.reason.trim(), delta: st.history.some((e) => e.event === 'done' && e.stage === 'handoff') };
+    // Back to the plan: the follow-up became a changed requirement, so the full run's checks apply again.
+    else if (to <= stageIndex('approve', st)) delete st.followUp;
     st.stage = target;
     writeState(key, st);
     print(summaryLines(key, st, readConfig({ required: false })));
@@ -1290,6 +1366,63 @@ switch (verb) {
           : 'STOP: the branch has commits QA didn\'t measure. Re-run QA on them (/shopify-implement <KEY>) before merging.',
     });
     process.exit(log.length ? 1 : 0);
+  }
+
+  // Rows beyond the plan's criteria: a follow-up's bugs and comments, the blind QA agent's table. The plan stays as approved.
+  case 'qa-add': {
+    const key = normKey(rawKey);
+    const st = readState(key);
+    if (!['build', 'draft', 'qa', 'accept'].includes(st.stage)) {
+      fail(`qa-add records rows from build to accept (${key} is at ${st.stage}). For feedback after QA or handoff, start a follow-up first: kit.mjs back ${key} build --quick --reason "…"`);
+    }
+    const clean = (v) => (v == null ? '' : String(v).replace(/\r?\n/g, ' ').trim());
+    let items;
+    if (typeof flags.file === 'string') {
+      try { items = JSON.parse(read(resolve(ROOT, flags.file))); } catch (e) { fail(`--file: unreadable JSON (${e.message}). Nothing was added.`); }
+      if (!Array.isArray(items) || !items.length) fail('--file holds a JSON array of { criterion, expected, verdict?, measured?, how? }. Nothing was added.');
+    } else items = [{ criterion: flags.criterion, expected: flags.expected, verdict: flags.verdict, measured: flags.measured, how: flags.how }];
+    const head = git(['rev-parse', 'HEAD'], { allowFail: true }) || null;
+    const SOURCES = ['followup', 'blind'];
+    // Every row is checked before any is written: a batch is added whole or not at all.
+    const rows = items.map((it, i) => {
+      const r = { source: clean(it.source || flags.source), criterion: clean(it.criterion), expected: clean(it.expected), verdict: clean(it.verdict), measured: unMsys(clean(it.measured)), how: clean(it.how) };
+      const at = items.length > 1 ? `item ${i + 1}: ` : '';
+      if (!SOURCES.includes(r.source) || !r.criterion || !r.expected) fail(`${at}usage: qa-add <KEY> --source followup|blind --criterion "<what is checked>" --expected "<from the bug, the comment or the ticket>" [--measured … --how … --verdict …], or --file rows.json. Nothing was added.`);
+      if (r.verdict && !VERDICTS.includes(r.verdict)) fail(`${at}a verdict is one of: ${VERDICTS.join(', ')}. Nothing was added.`);
+      if (['PASS', 'FAIL'].includes(r.verdict) && (!r.measured || !r.how)) fail(`${at}a ${r.verdict} needs what was measured and how. Nothing was added.`);
+      if (r.verdict === 'PASS' && HEDGE.test(r.measured)) fail(`${at}the measurement says part of it wasn't shown ("${r.measured.match(HEDGE)[0]}"): record that part as NOT TESTED or BLOCKED. Nothing was added.`);
+      if (['NOT TESTED', 'BLOCKED'].includes(r.verdict) && !r.measured) fail(`${at}a ${r.verdict} needs the reason in measured. Nothing was added.`);
+      return r;
+    });
+    if (rows.some((r) => ['PASS', 'FAIL'].includes(r.verdict)) && st.draft?.themeId && st.draft.verifiedCommit !== head) {
+      fail(`The draft isn't at HEAD (draft verified at ${short(st.draft.verifiedCommit)}, HEAD ${short(head)}), so these verdicts would belong to neither. Push the draft, then measure. Nothing was added.`);
+    }
+    const p = join(LOGS, key, 'report.md');
+    const lines = read(p).split(/\r?\n/);
+    const start = lines.findIndex((l) => /^## Criteria\b/.test(l.trim()));
+    const header = lines.findIndex((l, i) => i > start && l.trim().startsWith('|'));
+    if (start === -1 || header === -1) fail('report.md has no § Criteria table yet. Copy the plan\'s QA criteria into it first.');
+    let last = header;
+    while (lines[last + 1]?.trim().startsWith('|')) last++;
+    const names = cells(lines[header]).map((c) => c.toLowerCase());
+    const taken = [...planCriteria(key).keys(), ...tableRows(key, 'report.md', '## Criteria').map(rowNum), ...Object.keys(st.qa?.rows || {}), ...Object.keys(st.qa?.added || {})];
+    let n = Math.max(0, ...taken.map(Number).filter(Number.isFinite));
+    const esc = (v) => v.replace(/(?<!\\)\|/g, '\\|');
+    const label = { followup: 'follow-up', blind: 'blind' };
+    const out = [];
+    st.qa = { ...st.qa, rows: { ...st.qa?.rows }, added: { ...st.qa?.added } };
+    for (const r of rows) {
+      n++;
+      const value = { '#': String(n), criterion: `${r.criterion} (${label[r.source]})`, expected: r.expected, measured: r.measured, how: r.how, verdict: r.verdict };
+      lines.splice(++last, 0, `| ${names.map((h) => esc(value[Object.keys(value).find((k) => h.startsWith(k))] || '')).join(' | ')} |`);
+      st.qa.added[n] = { source: r.source, criterion: r.criterion, expected: r.expected, at: now(), ...(st.followUp ? { followUp: st.followUp.round } : {}) };
+      if (r.verdict) st.qa.rows[n] = { verdict: r.verdict, measured: r.measured, how: r.how, commit: head, themeId: st.draft?.themeId ?? null, at: now(), criterion: null };
+      out.push(`row ${n} (${label[r.source]}): ${r.criterion} → ${r.expected}${r.verdict ? ` · ${r.verdict}` : ''}`);
+    }
+    writeFileSync(p, lines.join('\n'));
+    writeState(key, st);
+    print(`${out.join('\n')}${rows.some((r) => !r.verdict) ? `\nMeasure the rest with kit.mjs qa-row ${key} <#> --measured … --how … --verdict …` : ''}`);
+    break;
   }
 
   case 'qa-row': {

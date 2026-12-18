@@ -292,6 +292,7 @@ writeFileSync(outFile, JSON.stringify({ testResults: files.map((file) => ({ name
   // 0.5.0: the ticket read into the change, § Asked quoted from it, and an outside review before Gate 1.
   const noTicket = json(app('gate', ID)).problems || [];
   ok('gate wants the ticket read into the change and the outside review recorded', noTicket.some((p) => /app\.mjs ticket GIFT-1/.test(p)) && noTicket.some((p) => /outcome-checker/.test(p)), JSON.stringify(noTicket));
+  ok('ticket --also takes Jira keys only', /--also takes Jira keys/.test(app('ticket', ID, '--also', 'not-a-key!').err));
   ticket(ID, { figmaLinks: ['https://www.figma.com/design/k/gift?node-id=12-34'] });
   write(C(ID, 'proposal.md'), proposal({ scenarios: [S1, S2], surfaces: SCOPE, attention: '- New scope write_cart_transforms: stores approve it again on the next open.', asked: '| 1 | "reward every cart with a gift" | S1 |' }));
   const para = json(app('gate', ID)).problems || [];
@@ -314,6 +315,9 @@ writeFileSync(outFile, JSON.stringify({ testResults: files.map((file) => ({ name
   write(C(ID, 'proposal.md'), PROPOSAL_ASKED.replace('- The gift is added as a free line by the cart transform: the ticket names it.', ''));
   const noDecided = app('gate', ID);
   ok('gate wants § Decided for you, and the Gate 1 view shows it', json(noDecided).problems?.some((p) => /Decided for you/.test(p)) && gate.decided?.length === 1, noDecided.all + JSON.stringify(gate.decided));
+  write(C(ID, 'proposal.md'), PROPOSAL_ASKED.replace('- The gift is added as a free line by the cart transform: the ticket names it.', '### Read or measured\n\n- The gift is a free line: the ticket names it.\n\n### Assumed\n\n- EUR carts only: raise to CRO: yes\n- Gift title from the product: raise to CRO: no'));
+  const assumed = json(app('gate', ID));
+  ok('Gate 1 lists what was assumed apart, the ones to raise to the CRO first', assumed.assumed?.length === 2 && assumed.raiseToCro?.length === 1 && /EUR carts only/.test(assumed.raiseToCro[0]), JSON.stringify(assumed.assumed));
   write(C(ID, 'proposal.md'), PROPOSAL_ASKED.replace('- New scope write_cart_transforms: stores approve it again on the next open.', 'none'));
   const noneAttn = app('gate', ID);
   ok('§ Needs your attention as "none" beside a surface that needs attention is flagged (a warning, not a refusal)',
@@ -395,6 +399,9 @@ writeFileSync(outFile, JSON.stringify({ testResults: files.map((file) => ({ name
   const bare = app('qa-row', ID, 'S2', '--verdict', 'PASS');
   ok('a PASS needs --measured and --how in the same call', bare.code !== 0 && /--measured/.test(bare.err), bare.all);
   ok('a waiver needs a qa: scenario', app('waive', ID, 'S1', '--reason', 'cannot').code !== 0);
+  const claimed = app('waive', ID, 'S2', '--reason', 'checkout branding limit: extensions cannot set this style', '--answer', 'waive it');
+  ok('a waiver whose reason says the platform can\'t is refused without its proof', claimed.code !== 0 && /a claim about what Shopify allows/.test(claimed.err), claimed.all);
+  ok('with the measured comparison cited, the same waiver passes', app('waive', ID, 'S2', '--reason', 'checkout branding limit: Q1 measured checkout\'s own line at the same 14px', '--answer', 'waive it').code === 0);
   app('qa-row', ID, 'S2', '--measured', 'gift line shows "Free"', '--how', 'dev store checkout, 50 EUR cart', '--verdict', 'PASS');
   review(ID, 'security', 'no findings; the Function reads no customer data');
   // Docs and .gitignore aren't app code: committing them keeps the QA row and the reviews. Build output isn't either.
@@ -403,7 +410,7 @@ writeFileSync(outFile, JSON.stringify({ testResults: files.map((file) => ({ name
   commit('docs');
   write('extensions/gift/dist/gift.js', '// built by the CLI during verify\n');
   // A scenario reworded after Gate 1: verify reruns, and Gate 2 lists the difference instead of refusing it.
-  write(C(ID, 'proposal.md'), PROPOSAL_ASKED.replace('a cart with a subtotal of 50 EUR', 'a cart with a subtotal of exactly 50.00 EUR'));
+  write(C(ID, 'proposal.md'), `${PROPOSAL_ASKED.replace('a cart with a subtotal of 50 EUR', 'a cart with a subtotal of exactly 50.00 EUR')}\n## You must still do\n\n- On the client's checkout at 360px: the gift line says "Free"\n`);
   const stale = app('done', ID, 'verify');
   ok('done verify wants verify again after the scenarios changed', stale.code !== 0 && /scenarios, § Surfaces or § Retires changed after the last verify/.test(stale.err), stale.all);
   const vr2b = app('verify', ID);
@@ -437,8 +444,13 @@ writeFileSync(outFile, JSON.stringify({ testResults: files.map((file) => ({ name
   ok('the handoff says deploy releases at once, how to hold it back, and which config', /releases it to every installed store at once/.test(handoffText) && /--no-release/.test(handoffText) && /--config/.test(handoffText), handoffText);
   ok('the handoff doesn\'t ask to place a block for a Function-only change', !/Place the block/.test(handoffText), handoffText);
   ok('the handoff skips the app server when only an extension and the app config changed', !/hosting/.test(handoffText), handoffText);
+  ok('the handoff ends with the live check and § You must still do', /### After the deploy: the live check\n- \[ \] Ask Claude to check it live: node \.claude\/kit\/app\.mjs live GIFT-1/.test(handoffText) && /- \[ \] On the client's checkout at 360px/.test(handoffText), handoffText);
+  ok('handoff prints the local merge one command per line', JSON.stringify(json(ar).mergeYourself) === JSON.stringify(['git switch main', 'git pull --ff-only', 'git merge --no-ff GIFT-1', 'git push origin main']), ar.out);
   ok('the handoff carries the measured QA result and the reviews', /- S2: .*\(PASS: gift line shows "Free" \(dev store checkout, 50 EUR cart\)\)/.test(handoffText) && /- code review: no findings in the Function/.test(handoffText), handoffText);
-  ok('status after an uncommitted archive says what is left', /Still to do:[\s\S]*git add -- appspec/.test(app('status', ID).out), app('status', ID).all);
+  write('appspec/changes/OTHER-9/change.json', '{}');
+  const leftNext = app('status', ID).out;
+  ok('status after an uncommitted archive says what is left, adding only this change\'s paths', /Still to do:[\s\S]*git add -- appspec\/changes\/GIFT-1 appspec\/archive\/[^ ]*GIFT-1 appspec\/surfaces\.json/.test(leftNext) && !/OTHER-9|git add -- appspec\n/.test(leftNext), leftNext);
+  rmSync(join(repo, 'appspec/changes/OTHER-9'), { recursive: true, force: true });
   commit(`${ID}: archive`);
   ok('status after the commit says to push the branch', /git push -u origin GIFT-1/.test(app('status', ID).out) && !/git add/.test(app('status', ID).out), app('status', ID).all);
   git('push', '-q', '-u', 'origin', ID);
@@ -584,7 +596,7 @@ writeFileSync(outFile, JSON.stringify({ testResults: files.map((file) => ({ name
   ok('§ Retires lists only tests an archived change bound', json(app('gate', MN)).problems?.some((p) => /§ Retires → .*gift added at 50 isn't a test an archived change bound/.test(p)));
   write(C(MN, 'proposal.md'), MNP([]));
   ok('maintenance passes gate with no scenarios', app('gate', MN).code === 0, app('gate', MN).all);
-  write(C(MN, 'proposal.md'), MNP(['| S1 | the gift in the cart | the buyer opens checkout | the line still shows "Free" | qa: gift line says Free |', `| S2 | a cart of 50 EUR | the cart transform runs | the gift is added | ${T1} |`]));
+  write(C(MN, 'proposal.md'), MNP(['| S1 | the gift in the cart | the buyer opens checkout | the line still shows "Free" | qa: gift line says Free |', `| S2 | a cart of 50 EUR | the cart transform runs | the gift is added | ${T1} |`], { extra: '## You must still do\n\n- On the client\'s checkout: the gift line still says "Free"\n\n' }));
   ok('maintenance may re-check a QA scenario and bind an existing test', app('gate', MN).code === 0, app('gate', MN).all);
   ok('maintenance passes Gate 1', app('done', MN, 'propose', '--answer', 'Approved plan').code === 0);
   write('extensions/gift/src/run.js', 'const THRESHOLD = 50;\nexport function run(input) { return { operations: input.cart.cost.subtotalAmount.amount >= THRESHOLD ? [{ add: "gift" }] : [] }; }\n');
@@ -604,6 +616,25 @@ writeFileSync(outFile, JSON.stringify({ testResults: files.map((file) => ({ name
   ok('maintenance archives; the ledger keeps one entry per test', ma.code === 0 && /^not run \(1 ledgered tests/.test(json(app('drift')).regression || ''), ma.all);
   ok('archive records the surface changed outside the kit', 'webhook:products/update' in JSON.parse(read('appspec/surfaces.json')).items);
   commit(`${MN}: archive`);
+
+  // ── The live check after the dev deploys (0.6.0): read-only rows, recorded in the archive ──
+  ok('the live check needs an archived change', /No archived change "FIX-3"/.test(app('live', FX).err));
+  const lg = app('live', ID);
+  const giftArchive = readdirSync(join(repo, 'appspec', 'archive')).find((d) => d.endsWith(ID));
+  ok('live lists § You must still do with the read-only rules, and fixes the rows in the archive\'s live.json', lg.code === 0 && json(lg).rows?.[0]?.startsWith('L1 [you must still do] On the client\'s checkout at 360px')
+    && json(lg).rules?.some((r) => /Never complete a checkout/.test(r)) && existsSync(join(repo, 'appspec', 'archive', giftArchive, 'live.json')), lg.all);
+  ok('a live PASS needs what was seen and how', /needs what you saw/.test(app('live', ID, 'L1', '--verdict', 'PASS').err));
+  const lr = app('live', ID, 'L1', '--verdict', 'PASS', '--measured', 'gift line "Free" at 360px', '--how', 'kit-browser on the client checkout, 360px, test cart emptied after');
+  ok('live records a row and says to commit live.json', lr.code === 0 && /^1 PASS, 0 FAIL, 0 open/.test(json(lr).summary || '') && json(lr).next?.some((n) => /git add -- appspec\/archive\/.*live\.json/.test(n)), lr.all);
+  const lm = json(app('live', MN));
+  ok('live of a later change to the same extension re-checks the earlier change\'s live rows (a rollback shows there), and warns that origin/main lacks the change',
+    lm.rows?.length === 2 && /^L1 \[you must still do\]/.test(lm.rows[0]) && /^L2 \[rollback check: GIFT-1 L1\]/.test(lm.rows[1]) && /doesn't contain MNT-4/.test(lm.warning || ''), JSON.stringify(lm));
+  write(`.claude/logs/${MN}/live-rows.json`, JSON.stringify([{ row: 'L1', verdict: 'FAIL', measured: 'the line says "Gratis"', how: 'kit-browser, 1440px' }, { row: 'L2', verdict: 'FAIL', measured: 'old line', how: 'kit-browser, 360px' }]));
+  const lf = json(app('live', MN, '--file', `.claude/logs/${MN}/live-rows.json`));
+  ok('a live FAIL starts a quick follow-up on the same branch; a failing rollback row says redeploy, not fix', lf.next?.some((n) => /L1 failed: a follow-up on the same branch.*git switch MNT-4.*start mnt-4-live-fix --type fix --quick/.test(n))
+    && lf.next?.some((n) => /L2: an earlier change's row fails.*redeploy/.test(n)), JSON.stringify(lf));
+  ok('status of an archived change shows its live check', /Live check: 0 PASS, 2 FAIL/.test(app('status', MN).out), app('status', MN).out);
+  commit('live checks');
 
   // ── A/B: § Gate and § A/B test completion ──
   const AB = 'AB-5';
@@ -676,16 +707,21 @@ writeFileSync(outFile, JSON.stringify({ testResults: files.map((file) => ({ name
   rmSync(join(repo, '.shopify/dev'), { recursive: true, force: true });
   // A/B through verify: a debug line and a fetch without network_access fail it.
   write('checkout/ab-ship/src/Checkout.jsx', 'export default function Banner() { const v = shopify.attributes.value.find((a) => a.key === "_ab_gift"); debugger; fetch("https://example.invalid"); return v ? "banner" : null; }\n');
+  // The template's commented-out capability isn't one; an empty locale file stops the dev preview.
+  write('checkout/ab-ship/shopify.extension.toml', `${read('checkout/ab-ship/shopify.extension.toml')}\n# network_access = true\n`);
+  write('checkout/ab-ship/locales/en.default.json', '{}\n');
   write('abtest/AB-5/variation.js', 'var ID = "AB_GIFT"; var VAR = "B"; /* writes _ab_gift */ fetch("/cart/update.js", { method: "POST", body: JSON.stringify({ attributes: { "_ab_gift": "B" } }) });\n');
   write('abtest/AB-5/control.js', 'var ID = "AB_GIFT"; fetch("/cart/update.js", { method: "POST", body: JSON.stringify({ attributes: { "_ab_gift": "" } }) });\n');
   commit('ab-ship reads the gate');
   review(AB, 'code', 'no findings');
   app('done', AB, 'build');
   const abv = app('verify', AB);
-  ok('verify fails on debug code the branch adds, and on fetch without network_access', /^FAIL debug leftovers: checkout\/ab-ship\/src\/Checkout\.jsx/.test(check(abv, 'debug leftovers')) && /^FAIL capabilities: ab-ship calls fetch\(\) without/.test(check(abv, 'capabilities')), abv.out);
+  ok('verify fails on debug code the branch adds, and on fetch without network_access (a commented-out line isn\'t one)', /^FAIL debug leftovers: checkout\/ab-ship\/src\/Checkout\.jsx/.test(check(abv, 'debug leftovers')) && /^FAIL capabilities: ab-ship calls fetch\(\) without/.test(check(abv, 'capabilities')), abv.out);
+  ok('verify fails on an empty locale file', /^FAIL locales: checkout\/ab-ship\/locales\/en\.default\.json/.test(check(abv, 'locales')), abv.out);
   ok('verify validates every app config', /^PASS app configs/.test(check(abv, 'app configs')), abv.out);
   const pd = app('predeploy', AB);
-  ok('predeploy refuses off the base branch and with debug code in the extensions, and prints a deploy tied to the commit', pd.code !== 0 && json(pd).problems?.some((p) => /not main/.test(p)) && json(pd).problems?.some((p) => /QA or debug code/.test(p)) && /--message "AB-5 @ /.test(json(pd).deploy || ''), pd.all);
+  ok('predeploy refuses off the base branch and with debug code in the extensions; the short deploy first, the commit labels optional', pd.code !== 0 && json(pd).problems?.some((p) => /not main/.test(p)) && json(pd).problems?.some((p) => /QA or debug code/.test(p))
+    && /^shopify app deploy$/.test(json(pd).deploy || '') && /--message "AB-5 @ /.test(json(pd).optional || ''), pd.all);
 
   // A quick fix: no surfaces, no outside review.
   commit('ab-5 verify');
@@ -712,10 +748,42 @@ writeFileSync(outFile, JSON.stringify({ testResults: files.map((file) => ({ name
   ok('qa-row --carry keeps a PASS row past a fix it can\'t reach, with why', carry.code === 0 && !/Q1: measured on older code/.test(app('done', AB, 'verify').err)
     && /removed a debugger/.test(json(app('status', AB, '--json')).qa?.rows?.Q1?.carried || ''), carry.all);
   ok('only a PASS row can be carried', app('qa-row', AB, 'Q2', '--carry', 'x').code !== 0);
+  // The dev skips the blind run in their words; a change with surfaces can't turn quick.
+  ok('verify owes the blind run until the dev skips it, in their words', /blind-qa agent/.test(app('done', AB, 'verify').err) && /dev's call/.test(app('waive', AB, 'blind').err));
+  const wb = app('waive', AB, 'blind', '--answer', 'skip blind QA, it is a copy change');
+  ok('waive blind records the dev\'s words and verify no longer owes the run', wb.code === 0 && !/blind-qa agent|none of its criteria/.test(app('done', AB, 'verify').err)
+    && /skipped by the dev: "skip blind QA/.test(json(app('status', AB, '--json')).reviews?.blind?.found || ''), wb.all + app('done', AB, 'verify').err);
+  ok('the live check waits for the handoff', /isn't handed off yet/.test(app('live', AB).err));
+  ok('a change that declares surfaces can\'t turn quick', /declares surfaces/.test(app('quick', AB, '--answer', 'make it quick').err));
   // A quick fix on the branch it fixes: same branch, same PR.
   commit('ab-5 rows');
   const qs2 = app('start', 'icon-colour', '--type', 'change', '--quick');
   ok('a quick fix starts on the branch it fixes', qs2.code === 0 && /Branch: AB-5/.test(qs2.out), qs2.all);
+
+  // A started change that turns out small becomes quick, in the dev's words.
+  git('add', '-A'); git('commit', '-qm', 'icon-colour wip');
+  git('switch', '-q', '-c', 'img-url', ID);
+  app('start', 'img-url', '--type', 'change');
+  write(C('img-url', 'proposal.md'), proposal({ id: 'img-url', scenarios: [S2], asked: '| 1 | Dev: "update the image URL" | S2 |' }));
+  ok('quick needs the dev\'s words', /the dev's call/.test(app('quick', 'img-url').err));
+  const qk = app('quick', 'img-url', '--answer', 'its just an image url update');
+  ok('quick turns a started change with no surfaces into a quick one: no outside review at Gate 1', qk.code === 0 && /QUICK: a small fix/.test(qk.out) && app('gate', 'img-url').code === 0, qk.all + app('gate', 'img-url').all);
+
+  // A follow-up of a ticket goes on its branch while that exists, not a new one from main.
+  git('add', '-A'); git('commit', '-qm', 'img-url wip');
+  git('switch', '-q', 'main'); git('reset', '-q', '--hard', 'origin/main');
+  const fu = app('start', 'gift-1-label', '--type', 'change', '--quick');
+  ok('on main, a quick follow-up of an archived ticket is sent to that ticket\'s branch', fu.code !== 0 && /A follow-up of GIFT-1 goes on its branch:\n  git switch GIFT-1\n  git merge --no-edit origin\/main/.test(fu.err), fu.all);
+  git('switch', '-q', ID);
+  const fu2 = app('start', 'gift-1-label', '--type', 'change', '--quick');
+  ok('on the ticket\'s branch it starts, and says what the base has that the branch lacks', fu2.code === 0 && /Branch: GIFT-1/.test(fu2.out) && /origin\/main has \d+ commit\(s\) this branch lacks/.test(fu2.out), fu2.all);
+
+  // predeploy on main: unpushed merges are refused (a teammate's deploy from origin would roll them back).
+  git('add', '-A'); git('commit', '-qm', 'gift-1-label wip');
+  git('switch', '-q', 'main');
+  git('commit', '-q', '--allow-empty', '-m', 'a local merge');
+  const pd2 = app('predeploy');
+  ok('predeploy refuses unpushed commits on the base', pd2.code !== 0 && json(pd2).problems?.some((p) => /1 commit\(s\) on main aren't pushed: git push origin main first/.test(p)), pd2.all);
 
 } catch (e) {
   ok('e2e harness', false, e.stack);

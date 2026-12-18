@@ -26,7 +26,8 @@ const SUITES = [
 
 const run = ([name, cwd, script, ...args]) => new Promise((done) => {
   const started = Date.now();
-  const child = spawn(process.execPath, [script, ...args], { cwd, timeout: 600000 });
+  // 20 minutes: the e2e suites take about 5 minutes alone, and all 16 suites run at once.
+  const child = spawn(process.execPath, [script, ...args], { cwd, timeout: 1200000 });
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
   child.stderr.on('data', (d) => { out += d; });

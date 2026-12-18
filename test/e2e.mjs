@@ -596,6 +596,12 @@ try {
   write('sections/feature.liquid', '<div class="e2e-feature"></div>\n');
   ok('check reads both theme check output shapes, each on the right line',
     JSON.parse(legacy.stdout || '{}').introduced?.[0]?.line === 1 && json(current).introduced[0]?.line === 1 && json(current).introducedErrors === 1, legacy.stdout + legacy.stderr + current.all);
+  // Shopify checks the whole file on upload: an error the branch didn't write, in a file it touches, is a warning.
+  const oldError = spawnSync(process.execPath, [join(repo, '.claude', 'kit', 'shopify.mjs'), 'check', KEY], { cwd: repo, env: { ...env, FAKE_OLD_OFFENSE: 'sections/header.liquid:999' }, encoding: 'utf8' });
+  const untouchedError = spawnSync(process.execPath, [join(repo, '.claude', 'kit', 'shopify.mjs'), 'check', KEY], { cwd: repo, env: { ...env, FAKE_OLD_OFFENSE: 'layout/theme.liquid:999' }, encoding: 'utf8' });
+  ok('check warns about errors that predate the branch in a file it touches, not in files it doesn\'t',
+    oldError.status === 0 && JSON.parse(oldError.stdout || '{}').preexistingInTouchedFiles?.[0]?.path === 'sections/header.liquid' && /Shopify may reject sections\/header\.liquid/.test(oldError.stdout)
+      && JSON.parse(oldError.stdout || '{}').introducedErrors === 0 && !/preexisting/.test(untouchedError.stdout), oldError.stdout + oldError.stderr + untouchedError.stdout);
   // A theme check that gives no report is recorded, so done build doesn't wait on it forever.
   const broken = join(tmp, 'broken-bin');
   mkdirSync(broken);
@@ -666,6 +672,22 @@ try {
   // A row recorded before qa-row kept the criterion's text still counts (tasks in flight).
   const { criterion, ...oldRow } = state().qa.rows[2];
   writeFileSync(statePath, JSON.stringify({ ...state(), qa: { ...state().qa, rows: { ...state().qa.rows, 2: oldRow } } }));
+  // Blind QA (VSD-384: 20 own rows passed, then QA found the Back button): its rows, or the dev's own words skipping it.
+  const noBlind = kit('kit.mjs', 'done', KEY, 'qa');
+  const beforeWaiver = readFileSync(statePath, 'utf8');
+  const waived = kit('kit.mjs', 'done', KEY, 'qa', '--answer', 'Skip blind QA, the QA team tests it tomorrow');
+  writeFileSync(statePath, beforeWaiver);
+  const blindFile = logFile(KEY, 'blind.json');
+  const backRow = { criterion: 'Back button returns to the product page', expected: 'the product page, same market', verdict: 'PASS', measured: 'back → /products/x, theme 2', how: 'browser_navigate_back; __qa.env()' };
+  writeFileSync(blindFile, JSON.stringify([backRow, { criterion: 'Title is plain text', expected: 'no link', verdict: 'FAIL' }]));
+  const badBatch = kit('kit.mjs', 'qa-add', KEY, '--source', 'blind', '--file', `.claude/logs/${KEY}/blind.json`);
+  const afterBad = readFileSync(logFile(KEY, 'report.md'), 'utf8');
+  writeFileSync(blindFile, JSON.stringify([backRow]));
+  const blindAdd = kit('kit.mjs', 'qa-add', KEY, '--source', 'blind', '--file', `.claude/logs/${KEY}/blind.json`);
+  ok('done qa wants the blind QA rows unless the dev waived it; qa-add adds a batch whole or not at all, as numbered rows after the plan\'s',
+    noBlind.code === 1 && /no blind QA rows/.test(noBlind.err) && waived.code === 0 && badBatch.code === 1 && /item 2: a FAIL needs/.test(badBatch.err) && !/\| 4 \|/.test(afterBad)
+      && blindAdd.code === 0 && /row 4 \(blind\)/.test(blindAdd.out) && /\| 4 \| Back button returns to the product page \(blind\) \| the product page, same market \| back → \/products\/x, theme 2 \|.*\| PASS \|/.test(readFileSync(logFile(KEY, 'report.md'), 'utf8'))
+      && state().qa.added[4]?.source === 'blind' && state().qa.rows[4]?.commit === head(), noBlind.all + waived.all + badBatch.all + blindAdd.all);
   const qaDone = kit('kit.mjs', 'done', KEY, 'qa');
   ok('rows carried with a reason, a re-measured row and an older record pass done qa, which records the QA\'d commit and shows what changed since approval',
     carried.code === 0 && /carried to .*: title and header/.test(readFileSync(logFile(KEY, 'report.md'), 'utf8')) && Boolean(criterion)
@@ -675,7 +697,7 @@ try {
   writeFileSync(logFile(KEY, 'report.md'), report.replace(/^(\| 2 \| [^|]*\| [^|]*\| )/m, '$1FAIL banner hidden; '));
   const counted = JSON.parse(kit('kit.mjs', 'summary', KEY).out || '{}').qaVerdicts;
   writeFileSync(logFile(KEY, 'report.md'), report);
-  ok('summary counts each row\'s Verdict cell, not the first verdict word in it', counted?.PASS === 3 && counted?.FAIL === 0, JSON.stringify(counted));
+  ok('summary counts each row\'s Verdict cell, not the first verdict word in it', counted?.PASS === 4 && counted?.FAIL === 0, JSON.stringify(counted));
   // Gate 2's list is the task branch's, whatever is checked out (a new session may start on main).
   git('switch', '-q', 'main');
   const offBranch = kit('kit.mjs', 'status', KEY);
@@ -762,6 +784,40 @@ try {
   const standing = kit('kit.mjs', 'status', KEY).out;
   writeFileSync(cfgPath, cfgText);
   ok('status names the Chrome steps done without asking, and only the allowed ones', /without asking \(chromeWithoutAsking\): creating the plan's definitions/.test(standing) && !/checkout/.test(standing) && !/chromeWithoutAsking/.test(mine), standing);
+
+  // ── A follow-up after handoff (POP-1199's QA bug sheet ran outside the kit): the quick lane ──
+  const earlyAdd = kit('kit.mjs', 'qa-add', KEY, '--source', 'followup', '--criterion', 'Title on one line at 390', '--expected', 'one line');
+  const quickBack = kit('kit.mjs', 'back', KEY, 'build', '--quick', '--reason', 'QA sheet: the title wraps on mobile');
+  const quickAgain = kit('kit.mjs', 'back', KEY, 'build', '--quick', '--reason', 'again');
+  ok('a follow-up opens build on the same branch from done, after which qa-add records its rows; before it qa-add points there',
+    earlyAdd.code === 1 && /back ABC-1 build --quick/.test(earlyAdd.err) && quickBack.code === 0 && state().stage === 'build' && state().followUp?.round === 1 && state().followUp.delta === true
+      && /FOLLOW-UP 1 \(quick, from done\)/.test(quickBack.out) && quickAgain.code === 1, earlyAdd.all + quickBack.all + quickAgain.all);
+  write('sections/feature.liquid', '<div class="e2e-feature" data-v="4"></div>\n');
+  commit('follow-up: title on one line');
+  kit('shopify.mjs', 'check', KEY);
+  const fuBuild = kit('kit.mjs', 'done', KEY, 'build');
+  kit('shopify.mjs', 'push', KEY);
+  const fuDraft = kit('kit.mjs', 'done', KEY, 'draft');
+  const fuNoRows = kit('kit.mjs', 'done', KEY, 'qa');
+  kit('kit.mjs', 'qa-add', KEY, '--source', 'followup', '--criterion', 'Title on one line at 390', '--expected', 'one line');
+  const fuUnmeasured = kit('kit.mjs', 'done', KEY, 'qa');
+  kit('kit.mjs', 'qa-row', KEY, '5', '--measured', '1 line, 22px high', '--how', "__qa.css('.t', ['height'])", '--verdict', 'PASS');
+  kit('kit.mjs', 'qa-row', KEY, '1,2,3,4', '--carry', 'the fix changes only a data attribute');
+  const fuQa = kit('kit.mjs', 'done', KEY, 'qa');
+  ok('a follow-up\'s QA needs its own rows measured and the rest carried, without blind QA',
+    fuBuild.code === 0 && fuDraft.code === 0 && fuNoRows.code === 1 && /follow-up 1 has no rows/.test(fuNoRows.err) && !/blind/.test(fuNoRows.err)
+      && /rows 5 \(added with qa-add\) have no verdict/.test(fuUnmeasured.err) && fuQa.code === 0, fuBuild.all + fuDraft.all + fuNoRows.all + fuUnmeasured.all + fuQa.all);
+  const fuAccept = kit('kit.mjs', 'done', KEY, 'accept', '--answer', 'yes');
+  git('push', '-q', 'origin', KEY);
+  const fuNoDelta = kit('kit.mjs', 'done', KEY, 'handoff');
+  writeFileSync(logFile(KEY, 'report.md'), `${readFileSync(logFile(KEY, 'report.md'), 'utf8').trimEnd()}\n\n### Follow-up 1\n\nRow 5: the title stays on one line at 390 (PASS). Jira reply: fixed, on the same preview.\n`);
+  const fuHandoff = kit('kit.mjs', 'done', KEY, 'handoff');
+  const fuSummary = json(kit('kit.mjs', 'summary', KEY));
+  ok('a follow-up\'s handoff writes only its delta, and the summary counts the follow-up apart from loops back',
+    fuAccept.code === 0 && fuNoDelta.code === 1 && /### Follow-up 1/.test(fuNoDelta.err) && !/Client check/.test(fuNoDelta.err) && fuHandoff.code === 0
+      && state().stage === 'done' && !state().followUp && state().followUps?.length === 1 && fuSummary.followUps?.length === 1
+      && !fuSummary.loopsBack.some((l) => /title wraps/.test(l)) && fuSummary.qaRowsAdded?.followup === 1 && fuSummary.qaRowsAdded?.blind === 1,
+    fuAccept.all + fuNoDelta.all + fuHandoff.all + JSON.stringify(fuSummary));
 
   // ── Feasibility ──
   // A feasibility check must list the requirements and give an estimate, checked by the evidence-checker; other investigation types don't.
@@ -937,6 +993,20 @@ try {
   ok('delete-draft on a draft deleted in the admin records it, without suggesting a new draft',
     gone.code === 0 && /no longer in the store/.test(gone.out) && !/shopify\.mjs draft/.test(gone.all) && Boolean(state5().draft.deletedAt), gone.all);
   ok('list doesn\'t claim a deleted draft exists', !/ABC-5.*draft/.test(kit('kit.mjs', 'list').out));
+  // A full theme library fails the copy with only "Failed to duplicate theme" (a real run): say what's wrong and what to do.
+  const libraryWas = readFileSync(themesFile, 'utf8');
+  writeFileSync(themesFile, JSON.stringify([...themesNow(), ...Array.from({ length: 20 - themesNow().length }, (_, i) => ({ id: 600 + i, name: `Old ${i}`, role: 'unpublished' }))]));
+  const withEnv = (extra) => spawnSync(process.execPath, [join(repo, '.claude', 'kit', 'shopify.mjs'), 'draft', 'ABC-5'], { cwd: repo, env: { ...env, FAKE_THEME_LIMIT: '20', ...extra }, encoding: 'utf8' });
+  const duplicates = () => calls().filter((c) => c.cmd === 'theme duplicate').length;
+  const duplicatesBefore = duplicates();
+  const basicPlan = withEnv({ FAKE_PLAN: 'basic' });
+  const afterBasic = duplicates();
+  const unknownPlan = withEnv({});
+  writeFileSync(themesFile, libraryWas);
+  ok('draft refuses a full theme library before copying when the plan is known, and names it when the copy fails',
+    basicPlan.status === 1 && /theme library is full \(20\/20, 100 on Plus\)/.test(basicPlan.stderr) && /delete-draft/.test(basicPlan.stderr) && afterBasic === duplicatesBefore
+      && unknownPlan.status === 1 && /theme library is full/.test(unknownPlan.stderr) && /Failed to duplicate theme/.test(unknownPlan.stderr),
+    basicPlan.stderr + unknownPlan.stderr);
   const dropped = kit('kit.mjs', 'abandon', 'ABC-5', '--reason', 'client dropped it');
   ok('abandon runs the retro and asks for a note', dropped.code === 0 && /kit\.mjs note/.test(json(dropped).retro?.ask || '') && state5().history.some((e) => e.event === 'retro'), dropped.all);
 

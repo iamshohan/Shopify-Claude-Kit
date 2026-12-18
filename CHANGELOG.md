@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.18.0 — 2026-12-19
+
+**Follow-ups run through the kit.** In real runs, every QA bug sheet, CRO comment and small fix after Gate 2 or after handoff happened outside the kit (POP-1150, POP-1065, POP-742, POP-1199): no rows, no re-measure, no record. `kit.mjs back <KEY> build --quick --reason "…"` now opens a follow-up from qa, accept, handoff or done on the same branch and draft. Each bug or comment becomes a QA row (`kit.mjs qa-add <KEY> --source followup`, a batch with `--file`). Then build in fix mode, check, push, and re-measure the new rows and the rows on pages the fix touches (the rest carried with a reason). Gate 2 is the dev's yes, and the handoff writes only `report.md` § Handoff → Follow-up n. No re-plan, and it doesn't count against the 2-round fix cap. After a handoff it also skips the outside check and blind QA; a follow-up from qa or accept still gets both. `summary` (and the exported `summary.json`) lists follow-ups apart from loops back. `.claude/CLAUDE.md` says a request about a key with logs starts from `kit.mjs status`.
+
+**Blind QA agent.** VSD-384 passed 20 of 20 own rows, then the QA team found three bugs: the Back button, and links in Loox and Typeform landing on another market. The new `blind-qa` agent gets the ticket, design.md, the preview and the viewports, never the plan or the rows. It writes criteria from the AC's exact words plus the journeys around the change (Back and history, links into embedded apps, every add-to-cart path, the store's other locales and markets) and measures them. Its table is recorded in one call (`qa-add --source blind --file`). `done qa` refuses without those rows unless the task is a small fix, a follow-up after handoff, or started on an older kit, or the dev skipped it in their own words (`--answer`). A blind FAIL is a FAIL.
+
+**The client's sentence is built as written.** A different reading of an explicit AC is a question at Gate 1, never a "(client's call)". Behaviour no AC asks for (a fallback, a safety net) is offered at Gate 1, off by default. POP-742 added a fallback to "only dropdown 1" that the dev had removed. The outcome-checker's plan pass adds a `Literal:` line for both.
+
+**Lean builder.** The builder and the build review handle only the markets, domains, locales and templates the store has. Code that runs on every page or link returns early in the default case; generality for cases the store doesn't have is a note, not code (VSD-384 looped back on it).
+
+**Smaller:**
+- QA rows are named "row n" in the PR: GitHub linked "#n" to other PRs. `handoff` accepts "row n" and flags "#n" (not blocking).
+- Gate 2 answers name rows as lists too: "#15,16,19", "rows 15, 16 and 19", "15, 16, 19". A single bare number still isn't a name, and neither is a price like "19,99".
+- `draft` checks the theme library before copying. When it's full (20, 100 on Plus; the plan is read through the Admin API), it says so and points to `delete-draft`, instead of the CLI's bare "Failed to duplicate theme". Without the plan, a failed copy at 20 or more themes gets the same message.
+- `check` lists errors that were already in a file the branch touches: Shopify checks the whole file on upload, so it may reject it. Not blocking; `done build` shows it under "Worth a look".
+- `/shopify-implement` runs the guard's mode probe once per session and tells the dev up front when bypass mode will refuse store writes mid-run.
+- `__qa.clear()` hides Shopify's preview bar and cookie banners before clicks (three clicks timed out behind them in VSD-384). Checked in kit-browser: a covered button reads VISIBLE afterwards.
+
+**Both kits, shared code:**
+- Guard false positives from the logs, each with a test for its "still denied" twin:
+  - the QA probe's `__qa.env()` and a page variable named `fs` in kit-browser code (7 denials in one app repo); `require('fs')` and `.env` paths still deny
+  - the Shopify plugin's docs search through a variable (`"$S/search_docs.mjs"`) or after `cd` into the plugin (5 denials, 3 repos)
+  - kit notes batched through a shell function (`n(){ node $k note … "$1"; }`); a function that also reads its argument is still checked
+  - a `sed` expression that names a secret file; the files sed edits are still checked
+  - `node --check file.js`, and a .js file read as shell (a comment "…; Shopify may change" became the program `shopify`)
+  - `git merge --ff-only origin/<this branch>`, like a pull; another branch onto main is still a merge
+- Saving task state retries a Windows EPERM/EBUSY rename for about 1.5 s (a file watcher made `qa-row` fail twice in VSD-384).
+- `jira.mjs <KEY> --attachments` saves the ticket's files to `.claude/logs/<KEY>/attachments/` (POP-1199's scope was a PDF, saved by hand twice); the Jira token never goes to the media redirect. Comments carry their ids.
+
+**`/voice` and Remote Control work in theme repos.** The kit's `settings.json` no longer sets `DO_NOT_TRACK`. Claude Code reads it as "feature flags off", which hid account-gated features. The Shopify plugin's telemetry stays off (`OPT_OUT_INSTRUMENTATION` and the opt-out file), and so do the CLI's analytics. The team guide's Troubleshooting table explains how to set `DO_NOT_TRACK` yourself in `settings.local.json`, and what that costs. Same change in app kit 0.5.1.
+
+App kit 0.6.0 counterparts: it already has a quick lane, which now reuses the change's open branch. It already has blind QA. It also gets the literal client sentences and the lean builder.
+
 ## 1.17.0 — 2026-11-25
 
 **A lighter guard.** It exists for two things only: never leak a secret or do something sensitive (store writes the dev hasn't seen, the live theme, merging or pushing into main), and catch the mistakes an agent makes without knowing. Rules that only stopped an agent working around the guard on purpose are gone; rules that blocked harmless work in real runs now judge what actually happens. From two outside reviews and a replay of 75 logged guard decisions in 12 client repos. With app kit 0.4.0.
@@ -59,8 +92,6 @@
 - Stale comments and docs (gate answers aren't logged since 1.16.0; the QA skill's "you don't fix").
 
 Net size: 22 files, about 40 lines fewer; the cut rules' code went, and each new allow got a test.
-
-**`/voice` and Remote Control work in theme repos.** The kit's `settings.json` no longer sets `DO_NOT_TRACK`. Claude Code reads it as "feature flags off", which hid account-gated features. The Shopify plugin's telemetry stays off (`OPT_OUT_INSTRUMENTATION` and the opt-out file), and so do the CLI's analytics. The team guide's Troubleshooting table explains how to set `DO_NOT_TRACK` yourself in `settings.local.json`, and what that costs. Added after release without a version bump: run `node update.mjs` to get it. Same change in app kit 0.5.0.
 
 ## 1.16.1 — 2026-11-25
 

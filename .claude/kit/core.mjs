@@ -109,12 +109,25 @@ export const TEST_SUFFIX = '-kit-test';
 
 // ── State files ──
 
+/**
+ * renameSync that waits out Windows' brief locks: a file watcher, an editor or antivirus holding the target makes the
+ * rename fail with EPERM/EBUSY for a few milliseconds (a real run lost two QA rows to it). The temp file goes on failure.
+ */
+export function renameRetry(from, to) {
+  for (let attempt = 0; ; attempt++) {
+    try { return renameSync(from, to); } catch (e) {
+      if (!['EPERM', 'EBUSY', 'EACCES'].includes(e.code) || attempt >= 6) { rmSync(from, { force: true }); throw e; }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25 * 2 ** attempt);
+    }
+  }
+}
+
 /** Write to a temp file and rename, so a crash never leaves half a file. */
 export function writeJsonAtomic(p, value) {
   mkdirSync(dirname(p), { recursive: true });
   const tmp = `${p}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n');
-  renameSync(tmp, p);
+  renameRetry(tmp, p);
 }
 
 // ── GraphQL reading ──

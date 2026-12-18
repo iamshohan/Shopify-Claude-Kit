@@ -1,4 +1,4 @@
-# Shopify Implementation Kit · v1.17.0
+# Shopify Implementation Kit · v1.18.0
 
 A Claude Code setup for Shopify theme repos.
 
@@ -83,7 +83,7 @@ shopify store auth --store <store>.myshopify.com --scopes read_products,write_pr
 | 4 | approve | Shows At a glance and waits. | **Gate 1:** approve, ask for changes or reject, in your own words |
 | 5 | build | Task branch from a fresh base; the builder implements and runs theme check; code review; commit. | — |
 | 6 | draft | Creates the planned definitions, pushes to an unpublished theme named `<KEY>` (or the theme you connect to the branch, `draftRoute: "github"`), and proves it matches the commit. | approve mutations; connect the branch, or let the agent do it in your Chrome (`chromeWithoutAsking`) |
-| 7 | qa | Measures every criterion on the draft: storefront, settings previews, regression against live, and the customizer (never Save). Fixes failures inside the plan itself, at most 2 rounds. | the few "by hand" checks left: drag placement, a real phone, Translate & Adapt |
+| 7 | qa | Measures every criterion on the draft: storefront, settings previews, regression against live, and the customizer (never Save). Then a blind QA agent, given only the ticket, the design and the preview, writes and measures its own criteria (Back button, app links, other markets). Fixes failures inside the plan itself, at most 2 rounds. | the few "by hand" checks left: drag placement, a real phone, Translate & Adapt |
 | 8 | accept | Shows the result and what changed since Gate 1. | **Gate 2:** accept or send back |
 | 9 | handoff | Pushes the branch; writes the PR text, admin steps, go-live order and a Jira comment for the client listing every way the result differs from the ticket (a second agent reads it as the client first). Offers a draft PR or the merge commands. | the PR or merge; `kit.mjs premerge <KEY>` right before merging a GitHub-connected draft; go live |
 
@@ -115,7 +115,7 @@ The logs are history, not a knowledge base: every task reads the code fresh.
 ### Team workflow
 
 - **QA team:** reviews in Jira's review status ("AC Review" at Drip), using `report.md` § Criteria. Don't move the ticket to Done: that can start billing.
-- **Feedback after handoff:** `/shopify-implement <KEY>`, then `kit.mjs back <KEY> build --reason "…"`. Keep the draft until review ends. **Scope change midway:** go `back` to the stage it affects.
+- **Feedback after QA or handoff** (a QA bug sheet, a client comment, "fix X"): `/shopify-implement <KEY>` with it. A fix runs as a short follow-up on the same branch and draft: each bug becomes a QA row, then build, push, re-measure, your yes, and a handoff that says only what changed. No new plan. Keep the draft until review ends. **Scope change midway:** go `back` to the stage it affects.
 - **Another dev takes over:** push the task branch, copy `.claude/logs/<KEY>/` to their machine; they switch to the branch and continue on the same draft. `kit.mjs status <KEY>` shows the owner.
 - **Test runs** (`--test`): for trying the kit on someone else's ticket. Branch and draft are named `<KEY>-kit-test`, nothing is pushed to git, and handoff marks the report "TEST RUN". Move `.claude/logs/<KEY>/` aside afterwards if you'll work the ticket for real.
 - **Dropping a task:** `kit.mjs abandon <KEY> --reason "…"` lists the draft and store data to clean up.

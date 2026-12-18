@@ -458,6 +458,22 @@ const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
 // a slow copy and a retry; short enough that a teammate's same-named draft weeks later is asked about.
 const PENDING_HOURS = 6;
 
+// Shopify's theme library holds 20 themes, 100 on Shopify Plus.
+const THEME_LIMIT = { basic: 20, plus: 100 };
+
+/** Whether the store is on Shopify Plus, or null when the Admin API can't say (adminApi: false, no login). */
+function shopifyPlus(c) {
+  if (c?.adminApi === false) return null;
+  const r = cli(['store', 'execute', '--store', c.store, '--query-file', join(KIT_DIR, 'queries', 'shop.graphql'), '--json', '--version', c.adminApiVersion || ADMIN_API_VERSION]);
+  const plus = (r.data?.data?.shop || r.data?.shop)?.plan?.shopifyPlus;
+  return typeof plus === 'boolean' ? plus : null;
+}
+
+function libraryFull(themes, n) {
+  const unpublished = themes.filter((t) => t.role === 'unpublished');
+  return `The theme library is full (${n}/20, 100 on Plus), so the draft can't be copied. Delete old drafts with shopify.mjs delete-draft <KEY> (the kit's drafts of finished tasks); anything else the dev deletes in the admin. Unpublished themes:\n${unpublished.map((t) => `- ${t.id} ${t.name}`).join('\n')}`;
+}
+
 // ── Admin GraphQL ──
 // query refuses mutations; mutate runs only what lib.mjs mutationProblems allows and the guard showed the dev.
 
@@ -756,14 +772,21 @@ switch (verb) {
     const gone = git(['diff', '--name-only', '--no-renames', '--relative', '--diff-filter=D', base, '--', ...THEME_DIRS], { allowFail: true }).split('\n').filter(Boolean);
     const namesGone = (o) => o.severity === 'error' && gone.some((f) => o.message.includes(f) || o.message.includes(`'${f.split('/').pop().replace(/\.liquid$/, '')}'`));
     const introduced = offenses.filter((o) => (ranges[o.path] || []).some(([a, b]) => o.line >= a && o.line <= b) || namesGone(o));
+    // Shopify checks the whole file on upload, so an error that was already there can still get a touched file rejected.
+    const older = offenses.filter((o) => o.severity === 'error' && ranges[o.path] && !introduced.includes(o));
+    const olderFiles = [...new Set(older.map((o) => o.path))];
     const result = {
       base: base.slice(0, 7),
       introduced,
       introducedErrors: introduced.filter((o) => o.severity === 'error').length,
       introducedWarnings: introduced.filter((o) => o.severity !== 'error').length,
+      ...(older.length ? {
+        preexistingInTouchedFiles: older.map(({ path, line, check, message }) => ({ path, line, check, message })),
+        warning: `Shopify may reject ${olderFiles.join(', ')} on upload: ${older.length} error(s) there were there before this branch, and Shopify checks the whole file. Not this branch's to fix unless push refuses it; then fix it in fix mode and say so in As built.`,
+      } : {}),
       ...(offenses.localesMissing ? { note: 'No locales/ folder here (kept out of git?), so translation keys weren\'t checked. Check new | t keys on the draft.' } : {}),
     };
-    st.check = { ...at, introducedErrors: result.introducedErrors, introducedWarnings: result.introducedWarnings };
+    st.check = { ...at, introducedErrors: result.introducedErrors, introducedWarnings: result.introducedWarnings, ...(olderFiles.length ? { preexistingErrorFiles: olderFiles } : {}) };
     writeState(key, st);
     print(result);
     break;
@@ -854,6 +877,9 @@ switch (verb) {
     // No draft yet: duplicate the live theme under the task's name.
     const command = `shopify theme duplicate --store ${cfg.store} --theme ${live.id} --name ${name} --force --json --no-input`;
     if (flags['dry-run']) { print({ dryRun: true, wouldRun: command, otherDraftsForThisTask: others }); break; }
+    // A full library fails the copy with only "Failed to duplicate theme": check first. Development themes don't count.
+    const inLibrary = themes.filter((t) => t.role !== 'development').length;
+    if (inLibrary >= THEME_LIMIT.plus || (inLibrary >= THEME_LIMIT.basic && shopifyPlus(cfg) === false)) fail(libraryFull(themes, inLibrary));
     // Recorded first: if this call times out, the next draft run adopts the copy instead of refusing it as a stranger's.
     st.draft = { ...st.draft, pending: { name, at: now() } };
     writeState(key, st);
@@ -867,10 +893,9 @@ switch (verb) {
       delete st.draft.pending;
       writeState(key, st);
       const errors = (r.data?.errors || []).join('; ');
-      if (/maximum number of themes/i.test(errors)) {
-        const unpublished = themes.filter((t) => t.role === 'unpublished');
-        fail(`The theme library is full (${themes.length} themes, ${unpublished.length} unpublished). Unpublished themes:\n${unpublished.map((t) => `- ${t.id} ${t.name}`).join('\n')}\nAsk the dev to free a slot: kit drafts of finished tasks via shopify.mjs delete-draft <KEY>, anything else in the admin.`);
-      }
+      if (/maximum number of themes/i.test(errors)) fail(libraryFull(themes, inLibrary));
+      // The plan couldn't be read (no Admin API): at 20 or more, a bare failure is most likely the limit.
+      if (inLibrary >= THEME_LIMIT.basic) fail(`${libraryFull(themes, inLibrary)}\n(Most likely: the CLI said only "${cliError(r).slice(0, 200)}".)`);
       failCli(cfg.store, r, 'Duplicating the live theme');
     }
     record(theme, `copy of live theme ${live.id}`);

@@ -15,7 +15,7 @@ import {
   textFromFile, ghRunsWorkflow, ghReleases, enforceMode, emit, realPath, redirects, substitutes, onlyReadsText, WRITE_VERBS, scriptProblem, shellWrites, isGlob,
   searchesSecrets, pushRouting, discardsWork, runsShopifyCli, repoGit, WRAPPER_PATH, CLI_WORD, CLI_PATH, cliPackage, envFileIn,
   secretText, dumpsEnv, ENV_DUMP_WHY, CLI_LOGIN, SECRET_VAR, SECRET_READ, SECRET_PATH, redact, logPath, scriptDir, userSettings, pushIn, runGuard,
-  scriptRun, secretFiles, runCodeDecision, RUN_CODE_TOOL,
+  scriptRun, secretFiles, runCodeDecision, RUN_CODE_TOOL, kitTextFunctions,
 } from '../kit/guard-core.mjs';
 import { gqlOperations, sealDigest, SEAL_FILE } from '../kit/core.mjs';
 // The wrapper's own argv parser: the guard must read a command exactly as the wrapper will run it.
@@ -279,11 +279,13 @@ function decideCommand(raw, ctx, depth = 0, cwd = null) {
 
   // Commit and tag messages, PR and issue text, and the text the kit's own app.mjs records (notes, gate answers) are
   // text; everything else is scanned. A $( or backtick runs something, and a redirect writes a file: those stay scanned.
+  const textFns = kitTextFunctions(cmd, 'app');
   const isText = (s) => {
     if (substitutes(s) || redirects(s) || textFromFile(s)) return false;
     if (['commit', 'tag'].includes(gitCommand(s)?.sub)) return true;
     const { w, i } = program(stripRedirects(s));
     if (/^gh(\.exe)?$/i.test(w[i] || '') && /^(pr|issue)$/.test(w[i + 1] || '') && /^(create|edit|comment)$/.test(w[i + 2] || '')) return true;
+    if (textFns.has(w[i])) return true;
     return Boolean(kitCall(s, 'app')) && /(^|[\\/])\.claude[\\/]kit[\\/]app\.mjs$/i.test(w[i + 1] || '');
   };
   const live = segs.filter((s) => !isText(s));
@@ -400,10 +402,12 @@ function decideCommand(raw, ctx, depth = 0, cwd = null) {
       if (why) return { decision: 'deny', reason: why };
     }
     // git pull origin X on main merges X into main; pulling the checked-out branch's own name only updates it.
-    const pulled = g.sub === 'pull' ? g.args.filter((a) => !a.startsWith('-')).slice(1) : [];
+    // git merge --ff-only origin/<the checked-out branch> only updates it, like pulling it.
+    const pulled = g.sub === 'pull' ? g.args.filter((a) => !a.startsWith('-')).slice(1)
+      : g.sub === 'merge' && g.args.includes('--ff-only') ? g.args.filter((a) => !a.startsWith('-')).map((a) => (/^origin\//.test(a) ? a.slice(7) : `\0${a}`)) : [];
     if (here && (['commit', 'merge', 'rebase', 'cherry-pick', 'revert', 'am'].includes(g.sub) || pulled.length)) {
       if (branch === undefined) branch = ctx.branch();
-      if (pulled.length && (branch === null || pulled.every((b) => b.toLowerCase() === branch.toLowerCase()))) { /* its own upstream, or unknown */ }
+      if (pulled.length && (branch === null ? g.sub === 'pull' : pulled.every((b) => b.toLowerCase() === branch.toLowerCase()))) { /* its own upstream, or a pull on an unknown branch */ }
       else if (branch === null) hold({ decision: 'ask', reason: `The guard couldn't read which branch is checked out, so it can't tell whether this ${g.sub} lands on a protected branch (${prot.join(', ')}). Allow it?` });
       else if (prot.some((b) => b.toLowerCase() === String(branch).toLowerCase())) {
         return { decision: 'deny', reason: `That runs on "${branch}", which is protected. Work on the change branch (app.mjs start tells you its name).` };
@@ -897,7 +901,14 @@ function selftest() {
     [write(CONFIG_REL, '{"devStore":"dev.myshopify.com","baseBranch":"main","securityCheck":false}'), 'log'],
     [write(CONFIG_REL, '{"devStore":"other.myshopify.com","baseBranch":"main"}'), 'ask'],
     [bash('env | cut -d= -f1'), null], [bash('echo ".playwright-mcp/" >> .git/info/exclude'), null],
-    [bash('git checkout - && git merge feature/x'), 'ask'], [write(CONFIG_REL, '{"devStore":'), 'deny'],
+    [bash('git checkout - && git merge feature/x'), 'ask'],
+    // a fast-forward to the branch's own upstream only updates it; another branch onto main is still a merge
+    [bash('git switch main && git merge --ff-only origin/main && git log --oneline -1'), null], [bash('git switch main && git merge --ff-only origin/feature'), 'deny'],
+    // text, not commands: notes batched through a shell function, a sed expression, the probe's __aq.env() and a page variable fs
+    [bash('N() { node .claude/kit/app.mjs note x "$1" --kind "$2" 2>&1 | tail -1; }\nN "never read .env" kit'), null],
+    [bash('N() { node .claude/kit/app.mjs note x y; cat "$1"; }; N .env'), 'deny'],
+    [bash("sed -i 's|^- old|- never cat .env|' notes/MEMORY.md"), null],
+    [{ tool_name: 'mcp__kit-browser__browser_run_code_unsafe', tool_input: { code: 'async (page) => page.evaluate(() => { const fs = getComputedStyle(document.body).fontSize; return [fs, __aq.env().width]; })' }, cwd: ROOT }, null], [write(CONFIG_REL, '{"devStore":'), 'deny'],
   ];
   if (process.platform === 'win32') {
     const msys = (p) => `/${ROOT[0].toLowerCase()}${ROOT.slice(2).replaceAll('\\', '/')}/${p}`;

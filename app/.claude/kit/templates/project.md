@@ -22,6 +22,12 @@
 one-page checkout shows the order summary twice), Shopify Plus or not, checkout branding (colours, fonts), markets and
 languages, the A/B tool, and the apps already in checkout. Then how the dev store differs. "unknown" until checked. -->
 
+## Theme logic this app replicates
+
+<!-- When an extension copies the client theme's logic (cart rules, dates, thresholds): the theme repo's local path and
+the files that hold it. Recon cites file:line for each rule it copies; three rules taken from the live page were wrong
+until the dev gave the theme source. "none" otherwise. -->
+
 ## Sibling repos
 
 <!-- Other app repos next to this one with similar extensions (app.mjs precedent searches them). -->

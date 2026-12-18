@@ -75,7 +75,14 @@ shared code other features use, merchant re-approval. Or "none: new files only".
 
 ## Decided for you
 
-<!-- One line per decision taken without asking the dev: what, and why in a few words (the ticket, the app's own pattern, an archived change, the docs). Most consequential first, at most about 10 lines. Or "none". The dev changes any of them at Gate 1. -->
+<!-- One line per decision taken without asking the dev: what, and why in a few words. Most consequential first, at most
+about 10 lines in all, or "none". The dev changes any of them at Gate 1.
+Read or measured: backed by the ticket, the code (file:line), the docs or a measurement.
+Assumed: a guess, or a step away from the ticket or the recommended path; end each with "raise to CRO: yes | FYI | no". -->
+
+### Read or measured
+
+### Assumed
 
 ## Out of scope
 
@@ -85,6 +92,12 @@ shared code other features use, merchant re-approval. Or "none: new files only".
 
 <!-- One "- [ ] …" line per task in build order, each naming the scenarios it satisfies (S1, S2), the tests and fixtures
 included. Tick a task when it is committed. -->
+
+## You must still do
+
+<!-- Written at verify (app-qa): one line per check the dev does on the client's store after the deploy (a waived or
+dev-store-only row, a placement on the client's checkout layout), saying where and how. app.mjs live lists these with the
+waived rows. Or "none". -->
 
 ## Client comment
 

@@ -2,11 +2,11 @@
 // Zero dependencies, so the kit runs in any theme repo.
 // Reads .claude/shopify-kit.json, .claude/VERSION and secrets; writes only .claude/logs/<KEY>/state.json.
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync, mkdtempSync, copyFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, copyFileSync, rmSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir, hostname, tmpdir } from 'node:os';
-import { now, print, fail, parseArgsWith, WIN, run as runIn, parseCliJson, gqlScan, sealDigest, SEAL_FILE, consumeSeal, protectedBranches, TEST_SUFFIX } from './core.mjs';
+import { now, print, fail, parseArgsWith, WIN, renameRetry, run as runIn, parseCliJson, gqlScan, sealDigest, SEAL_FILE, consumeSeal, protectedBranches, TEST_SUFFIX } from './core.mjs';
 
 // The helpers both kits share live in core.mjs (generated from shared/); the kit's scripts import them from here.
 export { now, print, fail, WIN, parseCliJson, gqlScan, sealDigest, SEAL_FILE, consumeSeal, protectedBranches, TEST_SUFFIX };
@@ -62,7 +62,7 @@ export const stagesFor = (st) => (st?.kind === 'investigation' ? INVESTIGATION_S
 
 // Flags that never take a value. Any other --flag swallows the next argument unless it looks like a flag,
 // so a new boolean flag must be listed here.
-const BOOLEAN_FLAGS = new Set(['dry-run', 'json', 'help', 'force', 'no-comments', 'selftest', 'investigate', 'live', 'github', 'none', 'all', 'adopt', 'test', 'check', 'skip-ignored']);
+const BOOLEAN_FLAGS = new Set(['dry-run', 'json', 'help', 'force', 'no-comments', 'selftest', 'investigate', 'live', 'github', 'none', 'all', 'adopt', 'test', 'check', 'skip-ignored', 'quick']);
 export const parseArgs = parseArgsWith(BOOLEAN_FLAGS);
 
 export function normKey(raw) {
@@ -242,7 +242,7 @@ export function writeState(key, state) {
   mkdirSync(dirname(p), { recursive: true });
   const tmp = `${p}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(state, null, 2) + '\n');
-  renameSync(tmp, p);
+  renameRetry(tmp, p);
 }
 
 // ── Storefront paths and .shopifyignore ──

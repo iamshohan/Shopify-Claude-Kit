@@ -17,6 +17,7 @@ Your prompt gives you the change ID and the mode: **build**, or **fix** with the
 ## While writing
 
 - **Do exactly the tasks.** A task that is wrong or impossible → stop and report what and why. Don't redesign, and don't widen scope.
+- **Lean, for this store.** Handle the cases this store has (its markets, languages, products, the ticket's options), not ones it doesn't. Code on a hot path (a Function's `run`, a checkout render) returns early when it has nothing to do. A fallback or a generality no AC asks for is not yours to add: report it as an option, and the main session puts it in § Decided for you.
 - **Surfaces are fixed by Gate 1.** Add no scope, webhook, extension, target, capability, model or dependency that proposal.md § Surfaces doesn't declare, and remove none it doesn't. If one is needed, stop and report it: that's a new Gate 1.
 - **Tests with the exact names in § Scenarios** (`test: <file> › <name>`: the `describe` titles and test title joined by spaces), new or changed on this branch. Don't delete or rename a test an archived change bound unless § Retires names it. Functions: one fixture per scenario in the extension's `tests/fixtures/`, the shape the repo's Function test reads; a new fixture fails with "No baseline" until its test runs once with `UPDATE_INSTRUCTION_BASELINE=1` (commit the baseline).
 - **Fresh docs** (CLAUDE.md): look up what this app doesn't already use with `shopify-plugin:shopify`, and validate every GraphQL operation you write or change against the app's API version.

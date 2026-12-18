@@ -177,8 +177,39 @@ export function onlyReadsText(segment) {
   const { w, i } = program(stripRedirects(segment));
   if (/^(npm|pnpm|yarn)(\.cmd)?$/i.test(w[i] || '') && ['ls', 'list', 'view', 'info', 'outdated', 'why'].includes(w[i + 1])) return true;
   // The Shopify plugin's docs search and validator, which CLAUDE.md requires: their query ("theme push --only") is text.
-  if (/^node(\.exe)?$/i.test(w[i] || '') && /shopify[^\\/]*[\\/](.*[\\/])?scripts[\\/](search_docs|validate)\.mjs$/i.test(w[i + 1] || '')) return true;
+  // Agents reach them through a variable ("$S/search_docs.mjs") or after cd into the plugin, so the file name decides;
+  // validate.mjs is a common name, so only with the plugin's --api flag.
+  const script = w[i + 1] || '';
+  if (/^node(\.exe)?$/i.test(w[i] || '') && (/shopify[^\\/]*[\\/](.*[\\/])?scripts[\\/](search_docs|validate)\.mjs$/i.test(script)
+    || /(^|[\\/])search_docs\.mjs$/i.test(script) || (/(^|[\\/])validate\.mjs$/i.test(script) && w.includes('--api')))) return true;
   return READERS.has(progOf(segment));
+}
+
+/**
+ * Shell functions a command defines to batch kit calls (n(){ node $k note KEY "$1"; }; n "text"): their arguments are text
+ * the kit records, like a direct call's. Only when every part of the body is a call of the kit script (by path, or a
+ * variable the command sets to it) or a harmless helper (sleep, tail, head, echo, true): a body that also reads "$1" isn't.
+ */
+export function kitTextFunctions(cmd, script) {
+  const text = String(cmd);
+  const kitPath = new RegExp(`\\.claude[\\\\/]kit[\\\\/]${script}\\.mjs$`, 'i');
+  const names = new Set();
+  for (const m of text.matchAll(/(?:^|[\s;&|(])(?:function\s+)?([A-Za-z_]\w*)\s*(?:\(\s*\))?\s*\{/g)) {
+    let depth = 1;
+    let k = m.index + m[0].length;
+    for (; k < text.length && depth; k++) depth += text[k] === '{' ? 1 : text[k] === '}' ? -1 : 0;
+    if (depth) continue;
+    const body = text.slice(m.index + m[0].length, k - 1);
+    const kitCall = (seg) => {
+      const { w, i } = program(stripRedirects(seg));
+      if (!/^node(\.exe)?$/i.test(w[i] || '')) return false;
+      const v = /^\$\{?(\w+)\}?$/.exec(w[i + 1] || '');
+      return v ? new RegExp(`(^|[\\s;&|])${v[1]}=["']?[^\\s"';]*\\.claude[\\\\/]kit[\\\\/]${script}\\.mjs\\b`, 'i').test(text) : kitPath.test(w[i + 1] || '');
+    };
+    const parts = segments(body.replace(/[{}]/g, ';')).map((x) => x.trim()).filter(Boolean);
+    if (parts.length && parts.some(kitCall) && parts.every((x) => !substitutes(x) && (kitCall(x) || /^(sleep|tail|head|echo|true)(\s|$)/.test(stripRedirects(x).trim())))) names.add(m[1]);
+  }
+  return names;
 }
 
 // ── The Shopify CLI however it's reached ──
@@ -512,6 +543,8 @@ export function scriptRun(segment) {
   if (/[\\/]/.test(raw[i] || '') && SCRIPT_EXT.test(raw[i])) return raw[i];
   if (/^(pwsh|powershell)$/.test(name)) { const f = raw.findIndex((x, k) => k > i && /^-f(ile)?$/i.test(x)); return f === -1 ? null : raw[f + 1] || null; }
   if (!Object.hasOwn(SCRIPT_RUNNERS, name)) return null;
+  // node --check parses the file without running it.
+  if (name === 'node' && raw.slice(i + 1).some((a) => a === '--check' || a === '-c')) return null;
   const inline = SCRIPT_RUNNERS[name];
   for (let j = i + 1 + (/^(deno|bun)$/.test(name) && raw[i + 1] === 'run' ? 1 : 0); j < raw.length; j++) {
     if (inline?.test(raw[j])) return null;
@@ -533,7 +566,9 @@ export function runCodeDecision(ti, cwd, root, allowed) {
     if (allowed?.test(rel)) return null;
     return { decision: 'deny', reason: `browser_run_code_unsafe runs files in Node, outside the browser.${allowed ? ' Only the kit\'s own files run here' : ''} (got ${rel}). For page JavaScript, use browser_evaluate.` };
   }
-  if (/\b(require|import)\s*\(|\bprocess\.|child_process|\bfs\b|readFile|writeFile|\.env\b|shopify-cli/.test(String(ti.code || ''))) {
+  // Not a page variable named fs or the probe's __aq.env(): Node's fs only as a module name or its calls, .env only as a path.
+  const FS = /['"`](node:)?fs(\/promises)?['"`]|\bfs\.(promises|\w+Sync|createReadStream|createWriteStream|readFile|writeFile|appendFile|rm|unlink|readdir|open|cp)\b/;
+  if (/\b(require|import)\s*\(|\bprocess\.|child_process|readFile|writeFile|(^|[\\/'"`\s])\.env\b|shopify-cli/.test(String(ti.code || '')) || FS.test(String(ti.code || ''))) {
     return { decision: 'deny', reason: 'This code uses Node\'s file, process or module APIs, which run outside the browser with your access. For page JavaScript, use browser_evaluate or page.evaluate without them.' };
   }
   return null;
@@ -723,6 +758,14 @@ export function secretText(segs) {
     // echo .env >> .gitignore names the file without reading it; a redirect into one still counts (echo x > .env).
     if (['echo', 'printf', 'write-output', 'write-host'].includes(prog)) {
       return [...words(stripRedirects(s)).filter((a) => !/^\.env[\w.\\-]*$/i.test(a)), ...(s.match(/\d*>>?\s*\S+/g) || [])].join(' ');
+    }
+    // sed's expression is text (s|config.yml|…|); the files it edits and a -f script file stay checked.
+    if (prog === 'sed') {
+      const args = program(stripRedirects(s)).w.slice(program(stripRedirects(s)).i + 1);
+      const scriptFile = args.some((a) => /^--file(=|$)|^-[a-zA-Z]*f$/.test(a));
+      const exprs = new Set(args.flatMap((a, k) => (/^(-e|--expression)$/.test(a) ? [k + 1] : [])));
+      if (!exprs.size && !scriptFile && !args.some((a) => a.startsWith('--expression='))) { const k = args.findIndex((a) => !a.startsWith('-')); if (k !== -1) exprs.add(k); }
+      return ['sed', ...args.filter((a, k) => !exprs.has(k) && !a.startsWith('--expression=')), ...(s.match(/\d*>>?\s*\S+/g) || [])].join(' ');
     }
     const g = gitCommand(s);
     // .env hygiene reads no contents: git check-ignore .env, git ls-files .env, git rm --cached .env.

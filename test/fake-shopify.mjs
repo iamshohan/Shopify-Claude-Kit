@@ -77,7 +77,9 @@ switch (cmd) {
   case 'theme duplicate': {
     const src = target();
     const list = themes();
-    const theme = { id: Math.max(...list.map((t) => t.id)) + 1, name: flags.name, role: 'unpublished' };
+    // Like a store at its plan's limit, which says no more than this.
+    if (list.filter((t) => t.role !== 'development').length >= Number(process.env.FAKE_THEME_LIMIT || 1000)) die('Error: Failed to duplicate theme');
+    const theme ={ id: Math.max(...list.map((t) => t.id)) + 1, name: flags.name, role: 'unpublished' };
     cpSync(themeDir(src.id), themeDir(theme.id), { recursive: true });
     writeFileSync(themesPath, JSON.stringify([...list, theme], null, 2));
     out({ theme });
@@ -119,6 +121,9 @@ switch (cmd) {
     else {
       const issues = files.flatMap((p) => hits(p).map((i) => ({ filePath: p, check: 'FakeCheck', severity: 'error', startRow: i + 1, startColumn: 1, message: message(p) })));
       issues.push({ filePath: files[0], check: 'TranslationKeyExists', severity: 'error', startRow: 1, startColumn: 1, message: 'missing translation' });
+      // FAKE_OLD_OFFENSE=<path>:<line>: an error wherever a test needs one the branch didn't write.
+      const [oldPath, oldLine] = (process.env.FAKE_OLD_OFFENSE || '').split(':');
+      if (oldPath) issues.push({ filePath: join(flags.path, oldPath), check: 'LiquidHTMLSyntaxError', severity: 'error', startRow: Number(oldLine), startColumn: 1, message: 'old error' });
       out({ valid: false, issues });
     }
     break;
@@ -130,7 +135,8 @@ switch (cmd) {
       appendFileSync(join(DIR, 'mutations.jsonl'), `${JSON.stringify({ text })}\n`);
       // A nested reference: the kit must not record it as created by the task.
       out({ data: { metafieldDefinitionCreate: { createdDefinition: { id: 'gid://shopify/MetafieldDefinition/901', standardTemplate: { id: 'gid://shopify/Metaobject/77' } }, userErrors: [] } } });
-    } else out({ data: {} });
+    } else if (process.env.FAKE_PLAN && /shopifyPlus/.test(text)) out({ data: { shop: { plan: { shopifyPlus: process.env.FAKE_PLAN === 'plus' } } } });
+    else out({ data: {} });
     break;
   }
   default: die(`FAKE: unsupported command "${cmd}"`);

@@ -24,13 +24,16 @@ const HELP = `Usage: node .claude/kit/app.mjs <verb> ...
   onboard                                create appspec/ (project.md, changes/, archive/), surfaces.json from the config
                                          files, and the security baseline
   list                                   open changes and their stage (abandoned ones are listed apart)
-  start <ID> --type change|fix|maintain|ab [--title "..."] [--test] [--quick]
+  start <ID> --type change|fix|maintain|ab [--title "..."] [--test] [--quick [--new-branch]]
                                          start a change on its branch (check it out first), or restart an abandoned one;
                                          --test: branch <ID>-kit-test, never pushed; --quick: a small fix with no surfaces
-                                         (no outside review, precedent search or blind QA)
+                                         (no outside review, precedent search or blind QA), on its ticket's branch while
+                                         that exists (--new-branch: only when the dev asks for one)
+  quick <ID> --answer "DEV'S WORDS"      make a started change with § Surfaces "none" a quick one
   status <ID> [--json]                   stage, the skill to load, gates, what's open; for an archived ID, what's left
-  ticket <ID>                            read the change's Jira ticket(s) and keep them in .claude/logs/<ID>/ticket.json
-                                         (gate checks § Asked's quotes and the Figma frames against it)
+  ticket <ID> [--also <KEY>]             read the change's Jira ticket(s) and keep them in .claude/logs/<ID>/ticket.json
+                                         (gate checks § Asked's quotes and the Figma frames against it); --also: a ticket the
+                                         description points to, quotable in § Asked (its AC and frames stay its own)
   precedent <ID> <words…>                search this and the sibling app repos' archived changes (same target, component,
                                          API) and record the search; hits are options, each still checked in the docs
   gate <ID>                              what the current gate shows the dev: Gate 1 at propose (exit 1 while proposal.md
@@ -53,9 +56,14 @@ const HELP = `Usage: node .claude/kit/app.mjs <verb> ...
                                          --baseline: a fix's qa: row on the unfixed build, at propose
   qa-row <ID> <S#,Q#,…> --carry "WHY"    after a fix: keep PASS rows the fix can't reach, with why (the handoff shows it)
   waive <ID> <S#|Q#> --reason "TEXT" --answer "DEV'S WORDS"  accept a row that can't be measured (verify stage; the dev confirms;
-                                         the handoff lists it)
-  predeploy [ID]                         for the dev before deploying (read-only): the tree is clean, on the merged base,
-                                         no QA or debug code in the extensions; prints the deploy command tied to the commit
+                                         the handoff and the live check list it). A "the platform can't" reason cites its proof
+  waive <ID> blind --answer "DEV'S WORDS"  skip the blind QA run
+  predeploy [ID]                         for the dev before deploying (read-only): the tree is clean, on the merged base, up
+                                         to date and pushed, no QA or debug code in the extensions; prints the deploy command
+  live <ID> [<L#> --verdict PASS|FAIL|BLOCKED --measured T --how T | --file rows.json]
+                                         after the dev deploys a handed-off change: what to check on the client's store
+                                         (waived rows, § You must still do, earlier changes' live rows on the same
+                                         extensions), read-only; records the results in the archive's live.json
   revert <ID> <file…>                    undo uncommitted edits to app files (build, verify): saves them as a patch in
                                          .claude/logs/<ID>/ first, so nothing is lost
   handoff <ID>                           update surfaces.json and the security baseline, write handoff.md, and move the
@@ -170,6 +178,12 @@ const isFigmaRow = (a) => /^[*_\s]*figma\b/i.test(a.asked);
 export function notProvenFrom(md) {
   return tableUnder(md, '## Not proven yet').filter((r) => r.claim).map((r) => ({ claim: r.claim, evidence: r.evidence || '', fallback: r.fallback || '', scenarios: [...String(r.scenario || r.scenarios || '').matchAll(/\bS\d+\b/gi)].map((m) => m[0].toUpperCase()) }));
 }
+/** § You must still do: what the dev checks on the client's store after the deploy (app-qa writes it). app.mjs live lists it. */
+export const mustStillDo = (md) => { const l = sectionLines(md, '## You must still do').filter((x) => !x.startsWith('|')); return saysNone(l) ? [] : l; };
+
+/** § Decided for you → ### Assumed: decisions taken on an assumption, and those marked "raise to CRO: yes". */
+const assumedOf = (md) => { const l = sectionLines(md, '### Assumed'); return saysNone(l) ? [] : l; };
+
 // English "…" and “…”, German „…“, French «…».
 const quotesIn = (s) => [...String(s).matchAll(/["“„«]\s*([^"“”„«»]{3,}?)\s*["”“»]/g)].map((m) => m[1]);
 
@@ -199,7 +213,8 @@ export function askedProblems(md, rows, tickets, id, designFrames = []) {
   const outOfScope = sectionLines(md, '## Out of scope');
   const figmaText = plain([...asked.map((a) => a.asked), ...outOfScope].join(' '));
   const listed = (n) => new RegExp(`(^|[^\\d])${n.split(':')[0]}[:-]${n.split(':')[1]}([^\\d]|$)`).test(figmaText);
-  for (const link of (tickets || []).flatMap((t) => t.figmaLinks || [])) {
+  // A ticket read with --also is quotable, but its frames and AC belong to its own change.
+  for (const link of (tickets || []).filter((t) => !t.also).flatMap((t) => t.figmaLinks || [])) {
     const nodes = figmaNodes(link);
     if (!nodes.length && /[?&]node-id=/.test(link)) continue; // only a file's first page: a brand link, not a design
     if (nodes.length) { for (const n of nodes) if (!listed(n)) out.push(`the ticket links Figma node ${n}: add a § Asked row "Figma: <frame> · ${n} · <width>px" with its qa: scenarios, or name the node under § Out of scope`); }
@@ -230,7 +245,7 @@ export function acLines(tickets) {
   const HEAD = /^(#+\s*)?[*_]*\s*(acceptance criteria|akzeptanzkriterien|AC)\b[\s:*_]*$/i;
   const ENDS = (l) => /^#+\s/.test(l) || /^[*_]{2}[^*_]+[*_]{2}:?\s*$/.test(l) || /^-{3,}$/.test(l);
   const section = (lines, from) => { const end = lines.findIndex((l, i) => i > from && ENDS(l.trim()) && !HEAD.test(l.trim())); return lines.slice(from + 1, end === -1 ? undefined : end); };
-  for (const t of tickets || []) {
+  for (const t of (tickets || []).filter((x) => !x.also)) {
     // Only acceptance criteria: "Success criteria" or "Targeting criteria" fields are KPIs and audiences.
     for (const [name, v] of Object.entries(t.fields || {})) if (/acceptance|akzeptanz|^ac$/i.test(name)) out.push(...(items(v).length ? items(v) : String(v).split(/\r?\n/).map((l) => l.trim()).filter(Boolean)));
     const lines = String(t.description || '').split(/\r?\n/);
@@ -441,8 +456,8 @@ export function owedQa({ rows, extra, reviews, asked, values, ab, fetches, quick
   const has = (src, pred = () => true) => extra.some((q) => q.source === src && pred(q));
   const ui = rows.some((s) => s.check.kind === 'qa');
   return [
-    ui && !quick && !reviews?.blind && 'run the blind-qa agent (it gets the ticket, design.md and the dev store, never the proposal), add each criterion it reports with qa-add --source blind, measure them, and record the run: app.mjs review <ID> blind --found "…"',
-    ui && !quick && reviews?.blind && !has('blind') && 'the blind QA run is recorded but none of its criteria are: add each with qa-add --source blind',
+    ui && !quick && !reviews?.blind && 'run the blind-qa agent (it gets the ticket, design.md and the dev store, never the proposal), add each criterion it reports with qa-add --source blind, measure them, and record the run: app.mjs review <ID> blind --found "…" (the dev may skip it: app.mjs waive <ID> blind --answer "<their words>")',
+    ui && !quick && reviews?.blind && !reviews.blind.waived && !has('blind') && 'the blind QA run is recorded but none of its criteria are: add each with qa-add --source blind',
     ...asked.filter(isFigmaRow).filter((a) => !a.outOfScope && !has('figma', (q) => String(q.asked) === a.n))
       .map((a) => `§ Asked #${a.n} (${a.asked.slice(0, 70)}): measure the build against that frame at its width: qa-add --source figma --asked ${a.n} (sizes, colours, spacing, assets from design.md)`),
     ab && ui && !quick && extra.filter((q) => q.source === 'journey').length < values.length + 1
@@ -551,6 +566,8 @@ function proposeProblems(cfg, id, st) {
 const reviewedText = (md) => sha(md.replace(/^- \[x\]/gim, '- [ ]').replace(/## Client comment[\s\S]*$/, ''));
 // A claim that something can't be done decides the design; asmc ASM-924 approved one read from an outdated guide list.
 const IMPOSSIBLE = /\b(not possible|isn'?t possible|impossible|not supported|unsupported|isn'?t supported|platform limit|not reachable|isn'?t reachable|no (?:slot|target|way|api)\b|can'?t (?:be )?(?:placed|rendered|shown|styled|coloured|colored|reached|tracked|used)|cannot (?:be )?(?:placed|rendered|shown|styled|reached|tracked|used)|doesn'?t (?:let|allow|support))/i;
+// A waiver's "the platform can't": not "can't be measured here", which is what a waiver is for.
+export const LIMIT_CLAIM = /\b(not possible|impossible|not supported|unsupported|limit(?:s|ation|ations)?|can'?t (?:be )?(?:done|built|styled|set|expressed|matched|achieved|changed|rendered|coloured|colored|placed)|cannot (?:be )?(?:done|built|styled|set|expressed|matched|achieved|changed|rendered|coloured|colored|placed)|doesn'?t (?:support|allow|let))\b/i;
 // A reference page (a target, component or API), not a guide: ASM-924's wrong claim came from a testing guide.
 const REFERENCE = /shopify\.dev\/docs\/api\//;
 /** "NOT READ: …" when the ticket links Figma but the design-extractor had no access: the dev checks the design by hand. */
@@ -562,7 +579,7 @@ const designFramesOf = (id) => { try { return JSON.parse(readFileSync(join(LOGS,
 function strictProposeProblems(cfg, id, st, md, rows, decl) {
   const tickets = ticketsOf(id);
   const jira = /^[A-Z][A-Z0-9]+-\d+$/.test(id) || (st.tickets || []).length > 0;
-  const figma = (tickets || []).some((t) => (t.figmaLinks || []).length);
+  const figma = (tickets || []).some((t) => !t.also && (t.figmaLinks || []).length);
   const newExtension = decl !== 'none' && decl.some((d) => d.op === '+' && /^(extension|target):/.test(d.key));
   const claims = ['## Decided for you', '## Design', '## Needs your attention', '## What changes', '## Client comment'].flatMap((h) => sectionLines(md, h)).filter((l) => IMPOSSIBLE.test(l) && !REFERENCE.test(l));
   return [
@@ -733,9 +750,9 @@ function capabilityProblems(exts, items) {
   const fail = []; const warn = [];
   const buyerFacing = (h) => Object.keys(items).some((k) => k.startsWith(`target:${h}/purchase.`) || k.startsWith(`target:${h}/customer-account.`));
   for (const e of exts.filter((x) => buyerFacing(x.handle))) {
-    const toml = read(`${e.dir}/shopify.extension.toml`);
     const src = sourceOf(e.dir);
-    const network = /network_access\s*=\s*true/.test(toml);
+    // The parsed toml, not its text: the template's commented-out "# network_access = true" isn't a capability.
+    const network = items[`capability:${e.handle}/network_access`] === 'true';
     if (/\bfetch\s*\(/.test(src) && !network) fail.push(`${e.handle} calls fetch() without [extensions.capabilities] network_access = true`);
     if (network && !/\bfetch\s*\(/.test(src)) warn.push(`${e.handle} asks for network_access but never calls fetch(): drop it (narrowest capability)`);
   }
@@ -842,6 +859,11 @@ function runVerify(cfg, id, st, { skipTests }) {
   const itemsNow = readItems(treeReader(ROOT), { configName: cfg.appConfig }).items;
   const caps = capabilityProblems(exts.filter((e) => e.type === 'ui_extension'), itemsNow);
   if (caps.fail.length || caps.warn.length) add('capabilities', caps.fail.length ? 'FAIL' : 'WARN', [...caps.fail, ...caps.warn].join(' · '));
+  // The dev preview refuses an extension whose locale file is {} ("Locale data for en is empty"); tests and the build pass.
+  const emptyLocales = exts.filter((e) => e.type === 'ui_extension').flatMap((e) => walk(join(ROOT, e.dir, 'locales')).filter((f) => /\.json$/i.test(f))
+    .filter((f) => { try { const j = JSON.parse(readFileSync(f, 'utf8')); return j && typeof j === 'object' && !Object.keys(j).length; } catch { return false; } })
+    .map((f) => relative(ROOT, f).replaceAll('\\', '/')));
+  if (emptyLocales.length) add('locales', 'FAIL', `${emptyLocales.join(', ')}: an empty locale file stops the extension loading. Keep at least one string, or delete the file`);
   // APP_KIT_TODAY: the e2e's fixed date, so its fixtures' versions don't age into failures.
   const old = staleApiVersions(itemsNow, exts.map((e) => e.handle), process.env.APP_KIT_TODAY ? new Date(process.env.APP_KIT_TODAY) : new Date());
   if (old.length) add('API versions', 'WARN', `${old.map((o) => `${o.key} = ${o.version}${o.touched ? ' (this change touches it)' : ''}`).join(', ')}: over 12 months old. Shopify retires API versions after about a year; check the deploy accepts it, or bump it in a maintain change`);
@@ -907,7 +929,7 @@ export function deploySteps({ keys, ext, server, serverGone = false, configs, ap
   const configNote = configs.length > 1 ? ` This repo has ${configs.join(', ')}; the kit works on ${appConfig}, the dev app.` : ` This repo has only ${configs[0] || appConfig}, which the kit uses for the dev app: check which app it is linked to before deploying.`;
   return [
     // Deploy uploads the working tree: uncommitted experiments and QA probes went to every store in asmc ASM-924.
-    'On the merged base branch, run node .claude/kit/app.mjs predeploy: a clean tree, up to date, no QA or debug code. It prints the deploy command with --message and --source-control-url, so the app version names this commit.',
+    'On the merged base branch, run node .claude/kit/app.mjs predeploy: a clean tree, up to date and pushed (a deploy from a tree without a teammate\'s merge rolls it back), no QA or debug code. It prints the deploy command.',
     // The kit only validates the dev app's config; the production one is first checked here, by the dev.
     prodConfigs.length > 0 && `Validate the production config before deploying: shopify app config validate --config ${prodConfigs.join(' (and --config ')}${prodConfigs.length > 1 ? ')' : ''}. The kit validated only ${appConfig}.`,
     dbKeys.length > 0 && !dbGone && 'Migrate the production database first, in a form the code running now still works with (add, don\'t rename or drop yet): the new code needs it, and the old code serves traffic until the release.',
@@ -1015,6 +1037,10 @@ function handoff(cfg, id, st) {
     ...(design.length && !saysNone(design) ? ['', '### From proposal.md § Design (this change\'s own notes; the order above comes first)', ...asBullets(design)] : []),
     ...(abLines.length ? ['', '### A/B test: activation and completion', ...abSteps(id, md).map((l) => `- [ ] ${l}`), '', 'From proposal.md § Gate (targeting and trigger):', ...asBullets(sectionLines(md, '## Gate'))] : []),
     '',
+    '### After the deploy: the live check',
+    `- [ ] Ask Claude to check it live: node .claude/kit/app.mjs live ${id}. It lists the waived rows, § You must still do and the live rows of earlier changes to the same extensions (a rollback shows there), and measures them read-only on the client's storefront and checkout.`,
+    ...(mustStillDo(md).length ? mustStillDo(md).map((l) => `- [ ] ${l.replace(/^[-*]\s+/, '')}`) : []),
+    '',
     `Store mutations run on the dev store: ${(st.mutations || []).length}.`,
     '',
   ].join('\n');
@@ -1054,6 +1080,8 @@ function gateView(cfg, id, st) {
       design: isHeavy(decl) ? sectionLines(md, '## Design') : undefined,
       attention: sectionLines(md, '## Needs your attention'),
       decided: sectionLines(md, '## Decided for you'),
+      // Taken on an assumption rather than read or measured: the dev checks these first, and raises the marked ones to the CRO.
+      ...(assumedOf(md).length ? { assumed: assumedOf(md), raiseToCro: assumedOf(md).filter((l) => /raise to cro\??\s*:?\s*yes/i.test(l)) } : {}),
       retires: retiresFrom(md).map(checkKey),
       ...(typeOf(st) === 'fix' ? { reproduce: sectionLines(md, '## Reproduce') } : {}),
       ...(typeOf(st) === 'ab' ? { abGate: sectionLines(md, '## Gate'), completion: completionOf(md) } : {}),
@@ -1076,6 +1104,7 @@ function gateView(cfg, id, st) {
     deploySteps: stepsFor(cfg, st),
     manual: rows.filter((s) => s.check.kind === 'manual').map((s) => `${s.id}: ${s.check.what}`),
     waived: Object.entries(st.qa?.rows || {}).filter(([, r]) => r.verdict === 'WAIVED').map(([n, r]) => `${n}: ${r.reason}`),
+    youMustStillDo: mustStillDo(md),
     reviews: Object.fromEntries(Object.entries(st.reviews || {}).map(([k, r]) => [k, r.found])),
     untracedReviews: Object.entries(st.reviews || {}).filter(([, r]) => r.untraced).map(([k, r]) => `${k}: recorded without a logged run (${r.untraced})`),
   };
@@ -1128,6 +1157,8 @@ function runHandoff(cfg, id, st) {
       fail(`Couldn't write ${rel} (${e.code || e.message}). Make it writable (a read-only file, a folder in its place, an editor holding it) and run node .claude/kit/app.mjs handoff ${id} again: it writes the same files again. To undo what it wrote: git restore ${P.dir}`);
     }
   }
+  // The extensions it touched: the live check of a later change to them re-checks this one's live rows (a rollback).
+  st.extensions = extensionsTouched(changedFiles(effectiveBase(st, cfg)), readItems(treeReader(ROOT), { configName: cfg.appConfig }).items).map((e) => e.handle);
   const day = localDay();
   // A reopened ticket can hand off under the same ID on the same day.
   let to = `${P.archive}/${day}-${id}`;
@@ -1149,13 +1180,25 @@ function finishArchive(cfg, id, st, to) {
   st.archivedTo = to;
   st.updatedAt = now();
   writeJsonAtomic(join(ROOT, to, 'change.json'), st);
-  return { archived: to, next: archivedNext(cfg, id, st, to) };
+  return { archived: to, next: archivedNext(cfg, id, st, to), mergeYourself: mergeLines(cfg, st), afterDeploy: `the live check: node .claude/kit/app.mjs live ${id}` };
 }
 
 /** Where a new change's branch starts: the base, or the onboarding branch while that isn't merged. */
 function changeSource(cfg) {
   const has = (ref) => run('git', ['cat-file', '-e', `${ref}:${specPaths(cfg).surfaces}`]).code === 0;
   return !has(`origin/${cfg.baseBranch}`) && has(`origin/${ONBOARD_BRANCH}`) ? `origin/${ONBOARD_BRANCH}` : `origin/${cfg.baseBranch}`;
+}
+
+/**
+ * The branch a follow-up of a ticket goes on: a change archived under the ticket key its ID starts with (asp-1989-spacing
+ * → ASP-1989), or under the ID itself, whose branch still exists here or on origin. { of, branch } or null.
+ */
+function followUpBranch(cfg, id) {
+  const key = String(id).match(/^([A-Za-z][A-Za-z0-9]+-\d+)/)?.[1]?.toUpperCase();
+  if (!key) return null;
+  const exists = (b) => run('git', ['rev-parse', '--verify', '--quiet', `refs/heads/${b}`]).code === 0 || run('git', ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${b}`]).code === 0;
+  const hit = archivedAll(cfg).reverse().find((x) => (x.st.id === key || x.st.id === id || String(x.st.id).toUpperCase().startsWith(`${key}-`)) && x.st.branch && !x.st.test && exists(x.st.branch));
+  return hit ? { of: key, branch: hit.st.branch } : null;
 }
 
 /**
@@ -1171,17 +1214,23 @@ function githubRepo() {
 /** What's left after a handoff: commit, push, open the PR from handoff.md. */
 function archivedNext(cfg, id, st, to) {
   const P = specPaths(cfg);
-  const uncommitted = run('git', ['status', '--porcelain', '--', P.dir]).stdout.trim();
+  // Only this change's paths: "git add -- appspec" took another open change's change.json along (ASP-2079).
+  const own = [changeDir(cfg, id), to, P.surfaces, P.securityBaseline, P.project].filter((p) => run('git', ['status', '--porcelain', '--', p]).stdout.trim());
+  const uncommitted = own.length > 0;
   const onBranch = currentBranch() === st.branch;
   const behind = onBranch && !st.test && (() => { const r = run('git', ['rev-list', '--count', `origin/${st.branch}..HEAD`]); return r.code !== 0 || Number(r.stdout.trim()) > 0; })();
   return [
-    uncommitted && `git add -- ${P.dir} && git commit -m "${(cfg.commitPattern || '{ID}: handoff').replace('{ID}', id)}"`,
+    uncommitted && `git add -- ${own.join(' ')}`,
+    uncommitted && `git commit -m "${(cfg.commitPattern || '{ID}: handoff').replace('{ID}', id)}"`,
     st.test ? '(test run: no push)' : (uncommitted || behind) && `git push -u origin ${st.branch}`,
     `PR text and deploy checklist: ${to}/handoff.md`,
     st.stackedOn && run('git', ['cat-file', '-e', `origin/${cfg.baseBranch}:${specPaths(cfg).surfaces}`]).code !== 0 && `merge ${st.stackedOn} into ${cfg.baseBranch} first, with a merge commit (a squash merge would make this PR repeat the onboarding)`,
     !st.test && githubRepo() && `open the PR: https://github.com/${githubRepo()}/compare/${cfg.baseBranch}...${st.branch}?expand=1 (with gh: gh pr create --draft --base ${cfg.baseBranch} --head ${st.branch} --body-file ${to}/handoff.md)`,
   ].filter(Boolean);
 }
+
+/** The dev's local merge, one short command per line (a chained line breaks when pasted). A protected base refuses the push: then the PR. */
+const mergeLines = (cfg, st) => (st.test ? [] : [`git switch ${cfg.baseBranch}`, 'git pull --ff-only', `git merge --no-ff ${st.branch}`, `git push origin ${cfg.baseBranch}`]);
 
 /** The guard's log: [{ at, kind, tool, reason, command, branch }]. */
 const guardLog = () => { try { return readFileSync(join(LOGS, '_guard.jsonl'), 'utf8').split(/\r?\n/).filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; } };
@@ -1190,6 +1239,74 @@ const guardLog = () => { try { return readFileSync(join(LOGS, '_guard.jsonl'), '
 export const ranIn = (entries, what, since, branch) => entries.some((g) => g.kind === 'log' && (what.startsWith('skill') ? g.tool === 'Skill' : /^(Agent|Task)$/.test(g.tool || ''))
   && (g.reason === `ran ${what}` || String(g.reason).endsWith(`:${what.split(' ')[1]}`)) && g.at >= since && (!branch || !g.branch || g.branch === branch));
 const ranSince = (what, since, branch) => ranIn(guardLog(), what, since, branch);
+
+// ── The live check, after the dev deploys ──
+// 9 of 11 changes from ASP-1989 to ASP-2081 left their on-screen rows to "after the dev deploys". Those live checks ran
+// ad hoc and found a 0px gap and four deploys that rolled an earlier change back. Here they are a step: listed, measured
+// read-only on the client's store, recorded in the archive.
+
+const LIVE_RULES = [
+  'Read-only on the client\'s storefront and checkout, in kit-browser: look, measure, screenshot.',
+  'A test cart behind the A/B gate is allowed (the variation file, or the attribute the gate reads); empty it and clear the attributes afterwards.',
+  'Never complete a checkout, never open the client\'s admin, never write anything else on the client\'s store (no settings, no editor, no mutations).',
+];
+
+const liveOf = (to) => { try { return JSON.parse(readFileSync(join(ROOT, to, 'live.json'), 'utf8')); } catch { return null; } };
+const liveCounts = (live) => { const v = Object.values(live.results || {}).map((r) => r.verdict); return { pass: v.filter((x) => x === 'PASS').length, fail: v.filter((x) => x === 'FAIL').length, open: live.rows.length - v.filter((x) => x !== 'BLOCKED').length }; };
+const liveSummary = (live) => { const c = liveCounts(live); return `${c.pass} PASS, ${c.fail} FAIL, ${c.open} open of ${live.rows.length} rows`; };
+
+/** Every archived change: [{ to, st }], oldest first. */
+function archivedAll(cfg) {
+  const dir = join(ROOT, specPaths(cfg).archive);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).sort().map((d) => { try { return { to: `${specPaths(cfg).archive}/${d}`, st: JSON.parse(readFileSync(join(dir, d, 'change.json'), 'utf8')) }; } catch { return null; } }).filter(Boolean);
+}
+
+/** The extensions an archived change touched: recorded at handoff since 0.6.0; before that, read from git. */
+function extensionsOf(st, items) {
+  if (Array.isArray(st.extensions)) return st.extensions;
+  if (!st.base || !st.verify?.commit) return [];
+  const files = git(['diff', '--name-only', `${st.base}...${st.verify.commit}`], { allowFail: true }).split(/\r?\n/).filter(Boolean).map((p) => p.replaceAll('\\', '/').toLowerCase());
+  return extensionsTouched(files, items).map((e) => e.handle);
+}
+
+/**
+ * What the live check measures, in order: this change's waived rows, § You must still do, and the PASS live rows of the
+ * latest earlier change to each extension it touched (they fail when a deploy came from a tree without that change).
+ */
+export function liveRows({ waived, mustDo, earlier }) {
+  return [
+    ...waived.map((w) => ({ source: `waived ${w.id}`, criterion: w.criterion, expected: w.expected })),
+    ...mustDo.map((l) => ({ source: 'you must still do', criterion: l.replace(/^[-*]\s+/, ''), expected: 'as the line says' })),
+    ...earlier.map((e) => ({ source: `rollback check: ${e.change} ${e.row}`, criterion: e.criterion, expected: e.expected })),
+  ].map((r, i) => ({ id: `L${i + 1}`, ...r }));
+}
+
+function liveRowsFor(cfg, id, st, to) {
+  const md = read(`${to}/proposal.md`);
+  const rows = scenariosFrom(md);
+  const waived = Object.entries(st.qa?.rows || {}).filter(([, r]) => r.verdict === 'WAIVED').map(([n]) => {
+    const s = rows.find((x) => x.id.toUpperCase() === n);
+    const q = (st.qa?.extra || []).find((x) => x.id === n);
+    return s ? { id: n, criterion: `${s.given} · ${s.when} · ${s.then}`, expected: s.check.expected || s.checkText || s.then } : { id: n, criterion: q?.criterion || n, expected: q?.expected || '' };
+  }).sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }));
+  const items = readItems(treeReader(ROOT), { configName: cfg.appConfig }).items;
+  const mine = new Set(extensionsOf(st, items));
+  const earlier = [];
+  const seen = new Set();
+  // Newest first: per extension, the latest earlier change that was checked live.
+  const before = archivedAll(cfg).filter((x) => x.st.id !== id && String(x.st.archivedAt || '') < String(st.archivedAt || '~'))
+    .sort((a, b) => String(b.st.archivedAt || '').localeCompare(String(a.st.archivedAt || '')));
+  for (const o of before) {
+    const shared = extensionsOf(o.st, items).filter((h) => mine.has(h) && !seen.has(h));
+    const live = shared.length && liveOf(o.to);
+    const passed = live ? live.rows.filter((x) => live.results?.[x.id]?.verdict === 'PASS' && !x.source.startsWith('rollback')).slice(0, 5) : [];
+    if (!passed.length) continue;
+    shared.forEach((h) => seen.add(h));
+    for (const r of passed) earlier.push({ change: o.st.id, row: r.id, criterion: r.criterion, expected: r.expected });
+  }
+  return liveRows({ waived, mustDo: mustStillDo(md), earlier });
+}
 
 // ── Retro and summary ──
 
@@ -1531,6 +1648,15 @@ function selftest() {
     [{ key: 'extension-api:a', version: '2025-07', touched: true }, { key: 'webhooks:api_version', version: '2025-10', touched: false }]);
   eq('security: a missing Dependabot setup is repo hygiene, not a blocking finding', securityVerdict([{ check: 'MISSING_DEPENDENCY_SECURITY_AUTOMATION', severity: 'unknown', file: 'package.json', fingerprint: 'd' }], { fingerprints: [] }, []).verdict, 'WARN');
   eq('§ Not proven yet rows', notProvenFrom('## Not proven yet\n\n| Claim | Evidence | Fallback | Scenario |\n| --- | --- | --- | --- |\n| data-URI icons render | SEE-402 | hosted file | S3, S8 |\n'), [{ claim: 'data-URI icons render', evidence: 'SEE-402', fallback: 'hosted file', scenarios: ['S3', 'S8'] }]);
+  // 0.6.0 (the ASP-1989 to ASP-2081 runs): platform claims in waivers, the live check's rows, a skipped blind run, tickets read with --also.
+  eq('a waiver\'s platform claim is caught; "can\'t be measured here" isn\'t one', ['checkout component and branding limit: extensions cannot set this style', 'not supported by s-choice-list', 'dev store can\'t be measured: needs app dev', 'checked on the live store after the dev deploys']
+    .map((r) => LIMIT_CLAIM.test(r)), [true, true, false, false]);
+  eq('the live check lists waived rows, § You must still do, then earlier changes\' rows, numbered L1…', liveRows({ waived: [{ id: 'S1', criterion: 'gap', expected: '14px' }], mustDo: ['- On a phone: the line wraps'], earlier: [{ change: 'A-1', row: 'L2', criterion: 'no note', expected: 'absent' }] })
+    .map((r) => `${r.id} ${r.source}: ${r.criterion}`), ['L1 waived S1: gap', 'L2 you must still do: On a phone: the line wraps', 'L3 rollback check: A-1 L2: no note']);
+  eq('§ You must still do: "none" is nothing', [mustStillDo('## You must still do\n\nnone\n'), mustStillDo('## You must still do\n\n- On asmc.de: the block\n')], [[], ['- On asmc.de: the block']]);
+  eq('a blind QA run the dev skipped owes nothing more', owe({ reviews: { blind: { waived: true } } }).length, 0);
+  eq('a ticket read with --also gives no AC or frames to cover', [acLines([{ also: true, description: '### AC\n- Show the delivery wish line in checkout', fields: {} }]),
+    askedProblems(askedMd(['| 1 | "two most recent" | S1 |']), [scen('S1')], [{ summary: 'two most recent', description: '', fields: {}, comments: [], figmaLinks: [] }, { also: true, summary: 'x', description: '', fields: {}, comments: [], figmaLinks: ['https://figma.com/design/k/x?node-id=5-6'] }], 'X')], [[], []]);
   rmSync(pkgDir, { recursive: true, force: true });
   const failed = checks.filter((c) => !c[1]);
   for (const [name, , got, want] of failed) print(`FAIL ${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
@@ -1595,10 +1721,15 @@ switch (verb) {
     const st0 = { test: Boolean(flags.test) };
     const want = branchFor(cfg, id, st0);
     const branch = currentBranch();
+    // A follow-up goes on its ticket's branch while that exists (ASP-1989 got 6 branches the dev didn't want: the team
+    // merges locally, so "while its PR is open" never held). A new branch only when the dev asks for one.
+    const ticketBranch = flags.quick && !flags['new-branch'] ? followUpBranch(cfg, id) : null;
     if (protectedBranches(cfg).some((p) => p.toLowerCase() === branch.toLowerCase())) {
-      fail(`You're on ${branch}, which is protected. Create the change branch first:\n  git fetch origin\n  git switch -c ${want} --no-track ${from}`);
+      fail(ticketBranch
+        ? `You're on ${branch}, which is protected. A follow-up of ${ticketBranch.of} goes on its branch:\n  git switch ${ticketBranch.branch}\n  git merge --no-edit origin/${cfg.baseBranch}\nthen start again. (Only if the dev asks for a branch of its own: git switch -c ${want} --no-track ${from}, and start with --new-branch.)`
+        : `You're on ${branch}, which is protected. Create the change branch first:\n  git fetch origin\n  git switch -c ${want} --no-track ${from}`);
     }
-    // A quick fix may go on the branch it fixes (a change just handed off, its PR still open): same branch, same PR.
+    // A quick fix goes on the branch it fixes: same branch, same PR.
     const onOwnBranch = branch === want || (flags.quick && !protectedBranches(cfg).some((p) => p.toLowerCase() === branch.toLowerCase()));
     if (!onOwnBranch) fail(`Check out the change branch first (expected ${want}, on ${branch}):\n  git switch -c ${want} --no-track ${from}   (or git switch ${want} if it exists)`);
     if (!holdsOnboarding) fail(`${branch} doesn't contain ${from}, where this app's onboarding is. Cut the branch from it:\n  git switch -c ${want}-2 --no-track ${from}   (or rebase ${branch} onto ${from})`);
@@ -1623,6 +1754,9 @@ switch (verb) {
     writeChange(cfg, id, st);
     print(summaryLines(cfg, id, st));
     if (existing) print(`Restarted after it was abandoned ("${st.restartedFrom.reason}"). The documents in ${changeDir(cfg, id)}/ are the old attempt's: rewrite what no longer holds.`);
+    // A reused branch that lacks what was merged since: the preview, QA and the merge back would miss it.
+    const lacks = branch !== want && Number(git(['rev-list', '--count', `HEAD..origin/${cfg.baseBranch}`], { allowFail: true }) || 0);
+    if (lacks > 0) print(`Worth doing first: origin/${cfg.baseBranch} has ${lacks} commit(s) this branch lacks. git merge --no-edit origin/${cfg.baseBranch}, so the dev preview and QA include them.`);
     break;
   }
 
@@ -1634,9 +1768,12 @@ switch (verb) {
     if (old?.st.stage === 'handoff') { print(`${id} moved to ${old.to}, but the handoff didn't record it as done: run node .claude/kit/app.mjs handoff ${id} again.`); break; }
     if (old) {
       const next = archivedNext(cfg, id, old.st, old.to);
-      print(flags.json ? { ...old.st, archivedTo: old.to, next } : [`${id} is archived (${old.to}, ${typeOf(old.st)}, done ${String(old.st.archivedAt || '').slice(0, 10)}).`,
-        next.length > 1 ? `Still to do:\n${next.map((n) => `- ${n}`).join('\n')}` : `Nothing left for the kit: the dev opens the PR from ${old.to}/handoff.md and deploys.`,
-        'A reopened ticket is a new change under the same ID: ask the dev first.'].join('\n'));
+      const live = liveOf(old.to);
+      const liveLine = live ? `Live check: ${liveSummary(live)}.` : `After the dev deploys: the live check, node .claude/kit/app.mjs live ${id}.`;
+      print(flags.json ? { ...old.st, archivedTo: old.to, next, live: live || undefined } : [`${id} is archived (${old.to}, ${typeOf(old.st)}, done ${String(old.st.archivedAt || '').slice(0, 10)}).`,
+        next.length > 1 ? `Still to do:\n${next.map((n) => `- ${n}`).join('\n')}` : `Nothing left for the kit: the dev opens the PR from ${old.to}/handoff.md (or merges it: ${mergeLines(cfg, old.st).join(', then ')}) and deploys.`,
+        liveLine,
+        'A follow-up fix goes on the same branch (start <new-id> --quick there); a reopened ticket is a new change under the same ID: ask the dev first.'].join('\n'));
       break;
     }
     print(`${id} not started. Create its branch (git fetch origin, then git switch -c ${branchFor(cfg, id, { test: Boolean(flags.test) })} --no-track ${changeSource(cfg)}), then: node .claude/kit/app.mjs start ${id} --type change|fix|maintain|ab`);
@@ -1870,14 +2007,101 @@ switch (verb) {
   case 'waive': {
     const id = normId(rawId);
     const st = atStage(id, 'verify');
+    const answer = typeof flags.answer === 'string' ? flags.answer.trim() : '';
+    // The blind QA run, skipped in the dev's words (ASP-2026, an image-URL update, was held at verify for it).
+    if (String(rest[0] || '').toLowerCase() === 'blind') {
+      if (!answer) fail('Skipping the blind QA run is the dev\'s call: ask them, then add --answer "<their words>".');
+      st.reviews = { ...st.reviews, blind: { found: `skipped by the dev: "${answer}"`, waived: true, answer, at: now(), by: owner().name, stage: st.stage } };
+      st.history.push({ at: now(), event: 'waive', row: 'blind', answer });
+      writeChange(cfg, id, st);
+      print('Blind QA skipped in the dev\'s words; Gate 2 and the handoff show it.');
+      break;
+    }
     const s = qaTarget(st, scenariosFrom(proposalOf(cfg, id)), rest[0]);
-    if (!s || typeof flags.reason !== 'string' || !flags.reason.trim()) fail('Usage: waive <ID> <S#|Q#> --reason "why it can\'t be measured, and who checks it instead", for a qa: scenario or a Q row');
+    if (!s || typeof flags.reason !== 'string' || !flags.reason.trim()) fail('Usage: waive <ID> <S#|Q#> --reason "why it can\'t be measured, and who checks it instead", for a qa: scenario or a Q row (or waive <ID> blind --answer "…")');
     // Skipping a check is the dev's call, recorded in their words like a gate answer.
-    if (typeof flags.answer !== 'string' || !flags.answer.trim()) fail(`Waiving ${s.id} is the dev's call: ask them, then add --answer "<their words>".`);
-    st.qa = { ...st.qa, rows: { ...st.qa?.rows, [s.id]: { verdict: 'WAIVED', reason: flags.reason.trim(), answer: flags.answer.trim(), digest: codeDigest(cfg), at: now(), by: owner().name } } };
+    if (!answer) fail(`Waiving ${s.id} is the dev's call: ask them, then add --answer "<their words>".`);
+    // "Checkout can't do that" waived 7 Figma rows in ASP-1989 that two later changes built: a platform claim needs its proof.
+    const claim = flags.reason.match(LIMIT_CLAIM);
+    const proof = [...flags.reason.matchAll(/\b[SQ]\d+\b/gi)].some((m) => m[0].toUpperCase() !== s.id) || /shopify\.dev\//i.test(flags.reason);
+    if (claim && !proof) fail(`--reason says "${claim[0]}", a claim about what Shopify allows. Cite the proof in it: the row that measured checkout's own element of the same kind (e.g. "Q12: Zahlung's rows use the same 14px"), or the component's shopify.dev reference page (its props and variants). Or measure the row.`);
+    st.qa = { ...st.qa, rows: { ...st.qa?.rows, [s.id]: { verdict: 'WAIVED', reason: flags.reason.trim(), answer, digest: codeDigest(cfg), at: now(), by: owner().name } } };
     st.history.push({ at: now(), event: 'waive', row: s.id, reason: flags.reason.trim() });
     writeChange(cfg, id, st);
-    print(`${s.id} waived: ${flags.reason.trim()}`);
+    print(`${s.id} waived: ${flags.reason.trim()}. The live check after the deploy lists it (app.mjs live ${id}).`);
+    break;
+  }
+
+  case 'quick': {
+    // A started change that turns out small (ASP-2026: an image-URL update, held at verify for blind QA).
+    const id = normId(rawId);
+    const st = readChange(cfg, id);
+    if (finished(st)) fail(`${id} is ${st.stage}.`);
+    if (st.quick) { print(summaryLines(cfg, id, st)); break; }
+    const answer = typeof flags.answer === 'string' ? flags.answer.trim() : '';
+    if (!answer) fail(`A quick change skips the outside review, precedent search, blind QA, the security review and the handoff review: the dev's call. Ask them, then add --answer "<their words>".`);
+    const decl = declaredSurfaces(proposalOf(cfg, id));
+    if (decl !== 'none' && decl.length) fail(`${id} declares surfaces (${decl.map((d) => `${d.op} ${d.key}`).join(', ')}), and a quick change has none: it stays a full change.`);
+    if (stageIndex(st.stage) > stageIndex('propose')) {
+      const own = actualSurfaces(cfg, st).diff.filter(declarable);
+      if (own.length) fail(`The branch changes surfaces (${own.map((d) => `${d.op} ${d.key}`).join(', ')}), and a quick change has none: it stays a full change.`);
+    }
+    st.quick = true;
+    st.history.push({ at: now(), event: 'quick', answer });
+    writeChange(cfg, id, st);
+    print(summaryLines(cfg, id, st));
+    if (outgrewQuick(cfg, st)) print('It already has more than 80 changed lines of app code, so verify still owes blind QA and the security review.');
+    break;
+  }
+
+  case 'live': {
+    const id = normId(rawId);
+    if (readChange(cfg, id, { required: false })) fail(`${id} isn't handed off yet. The live check comes after the handoff and the dev's deploy.`);
+    const old = archivedChange(cfg, id) || fail(`No archived change "${id}". The live check is for a handed-off change, after the dev deploys it.`);
+    const file = join(ROOT, old.to, 'live.json');
+    const live = liveOf(old.to) || { id, rows: liveRowsFor(cfg, id, old.st, old.to), results: {}, createdAt: now() };
+    const clean = (v) => (typeof v === 'string' ? v.trim().replace(/\r?\n/g, ' ') : '');
+    let batch = null;
+    if (typeof flags.file === 'string') {
+      try { batch = JSON.parse(readFileSync(resolve(ROOT, flags.file), 'utf8')); } catch (e) { fail(`--file: unreadable JSON (${e.message}). It holds [{ "row": "L1", "verdict": "PASS", "measured": "…", "how": "…" }, …].`); }
+      if (!Array.isArray(batch) || !batch.length) fail('--file holds a JSON array of { row, verdict, measured, how }.');
+    } else if (rest[0]) batch = [{ row: rest[0], verdict: flags.verdict, measured: flags.measured, how: flags.how }];
+    // Which base the live store should hold: a deploy from elsewhere is how ASP-2081 went live from an unpushed main.
+    git(['fetch', '-q', 'origin', cfg.baseBranch], { allowFail: true });
+    const baseSha = git(['rev-parse', `origin/${cfg.baseBranch}`], { allowFail: true });
+    const inBase = old.st.verify?.commit && baseSha ? run('git', ['merge-base', '--is-ancestor', old.st.verify.commit, baseSha]).code === 0 : null;
+    for (const r of batch || []) {
+      const row = live.rows.find((x) => x.id === String(r.row || '').toUpperCase());
+      if (!row) fail(`Usage: live <ID> <L#> --verdict PASS|FAIL|BLOCKED --measured T --how T (or --file rows.json), for a row live lists (got "${r.row || ''}"). Nothing was recorded.`);
+      if (!['PASS', 'FAIL', 'BLOCKED'].includes(r.verdict)) fail(`${row.id}: the verdict is one of PASS, FAIL, BLOCKED. Nothing was recorded.`);
+      const measured = clean(r.measured); const how = clean(r.how);
+      if (r.verdict !== 'BLOCKED' && (!measured || !how)) fail(`${row.id}: a ${r.verdict} needs what you saw on the live store (--measured) and where and how (--how: the page, width, probe call). Nothing was recorded.`);
+      const hedge = r.verdict === 'PASS' && measured.match(HEDGE);
+      if (hedge) fail(`${row.id}: the measurement says "${hedge[0]}", so part of it wasn't shown. Measure it, or record BLOCKED with what's missing. Nothing was recorded.`);
+      live.results[row.id] = { verdict: r.verdict, measured, how, at: now(), by: owner().name, base: baseSha ? baseSha.slice(0, 7) : undefined };
+    }
+    if (batch || !existsSync(file)) {
+      // The rows are fixed when first listed, so their numbers don't move while results come in.
+      try { writeJsonAtomic(file, { ...live, updatedAt: now() }); } catch (e) { fail(`Couldn't write ${old.to}/live.json (${e.code || e.message}).`); }
+    }
+    const fails = live.rows.filter((r) => live.results[r.id]?.verdict === 'FAIL');
+    const open = live.rows.filter((r) => !['PASS', 'FAIL'].includes(live.results[r.id]?.verdict));
+    const rollback = fails.filter((r) => r.source.startsWith('rollback'));
+    const own = fails.filter((r) => !r.source.startsWith('rollback'));
+    const protectedHere = protectedBranches(cfg).some((p) => p.toLowerCase() === currentBranch().toLowerCase());
+    print({
+      change: id, archived: old.to, summary: liveSummary(live),
+      ...(inBase === false ? { warning: `origin/${cfg.baseBranch} (${baseSha.slice(0, 7)}) doesn't contain ${id}: if the live store shows it, the deploy came from a tree that isn't pushed; if it doesn't, it isn't deployed yet` } : {}),
+      ...(!batch ? { rules: LIVE_RULES } : {}),
+      rows: live.rows.map((r) => `${r.id} [${r.source}] ${r.criterion}${r.expected && r.expected !== 'as the line says' ? ` (expected ${r.expected})` : ''}${live.results[r.id] ? ` → ${live.results[r.id].verdict}${live.results[r.id].measured ? `: ${live.results[r.id].measured}` : ''}` : ''}`),
+      next: [
+        !live.rows.length && 'nothing to check live: no waived rows, no § You must still do, no earlier live rows on these extensions',
+        open.length && `measure ${open.map((r) => r.id).join(', ')} on the client's store, then: app.mjs live ${id} <L#> --verdict PASS|FAIL|BLOCKED --measured "…" --how "…" (or --file .claude/logs/${id}/live-rows.json)`,
+        rollback.length && `${rollback.map((r) => r.id).join(', ')}: an earlier change's row fails, so the deploy most likely came from a tree without it (a rollback). Tell the dev: redeploy from ${cfg.baseBranch} after app.mjs predeploy. No code fix`,
+        own.length && `${own.map((r) => r.id).join(', ')} failed: a follow-up on the same branch, with these rows as its § Reproduce (from ${old.to}/live.json): git switch ${old.st.branch}, git merge --no-edit origin/${cfg.baseBranch}, then app.mjs start ${id.toLowerCase()}-live-fix --type fix --quick`,
+        batch && !open.length && `commit ${old.to}/live.json${protectedHere ? ` on ${old.st.branch} (git switch ${old.st.branch} takes it along; then git merge --no-edit origin/${cfg.baseBranch})` : ''}: git add -- ${old.to}/live.json, then git commit -m "${id}: live check"`,
+      ].filter(Boolean),
+    });
     break;
   }
 
@@ -1912,17 +2136,25 @@ switch (verb) {
       .flatMap((f) => readFileSync(f, 'utf8').split(/\r?\n/).filter(isLeftover).map((l) => `${relative(ROOT, f).replaceAll('\\', '/')}: ${l.trim().slice(0, 80)}`)));
     git(['fetch', '-q', 'origin', cfg.baseBranch], { allowFail: true });
     const behind = git(['rev-list', '--count', `HEAD..origin/${cfg.baseBranch}`], { allowFail: true });
+    // Unpushed merges on the base: the next teammate deploys from origin without them and rolls them back (ASP-2026,
+    // ASP-2081: four rollbacks in a week).
+    const ahead = branch === cfg.baseBranch ? git(['rev-list', '--count', `origin/${cfg.baseBranch}..HEAD`], { allowFail: true }) : 0;
     const sha = head();
     const problems = [
       dirty.length && `uncommitted app files would deploy as they are: ${dirty.slice(0, 8).join(', ')}${dirty.length > 8 ? ' …' : ''} (commit, or node .claude/kit/app.mjs revert <ID> <file…>)`,
       branch !== cfg.baseBranch && `on ${branch}, not ${cfg.baseBranch}: deploy what was merged`,
       Number(behind) > 0 && `${behind} commit(s) behind origin/${cfg.baseBranch}: git pull --ff-only first`,
+      Number(ahead) > 0 && `${ahead} commit(s) on ${cfg.baseBranch} aren't pushed: git push origin ${cfg.baseBranch} first, so a teammate's next deploy includes them`,
       found.length && `QA or debug code in the extensions: ${found.slice(0, 5).join(' · ')}`,
     ].filter(Boolean);
     const repo = githubRepo();
+    // shopify app deploy uses the repo's one config by default: --config only when there are several.
+    const configs = readdirSync(ROOT).filter((f) => /^shopify\.app(\.[\w-]+)?\.toml$/.test(f));
+    const prod = configs.filter((c) => c !== cfg.appConfig);
+    const configFlag = configs.length > 1 ? ` --config ${prod.length === 1 ? prod[0] : '<the production app\'s config>'}` : '';
     print({ ok: !problems.length, problems,
-      deploy: `shopify app deploy --config <the production app's config> --message "${String(rawId || 'release').replace(/"/g, '')} @ ${String(sha).slice(0, 7)}"${repo ? ` --source-control-url https://github.com/${repo}/commit/${sha}` : ''}`,
-      note: '--message and --source-control-url tie the app version to this commit (shopify app versions list shows them).' });
+      deploy: `shopify app deploy${configFlag}`,
+      optional: `to name this commit in shopify app versions list, add: --message "${String(rawId || 'release').replace(/"/g, '')} @ ${String(sha).slice(0, 7)}"${repo ? ` --source-control-url https://github.com/${repo}/commit/${sha}` : ''}` });
     if (problems.length) process.exit(1);
     break;
   }
@@ -1930,16 +2162,23 @@ switch (verb) {
   case 'ticket': {
     const id = normId(rawId);
     const st = readChange(cfg, id);
+    // --also: a ticket the description only points to (ASP-2081's description was a link to a comment on another
+    // ticket). Its text is quotable in § Asked; its AC and frames stay its own change's.
+    const also = typeof flags.also === 'string' ? flags.also.split(/[,\s]+/).map((k) => k.trim().toUpperCase()).filter(Boolean) : flags.also ? fail('Usage: ticket <ID> --also <KEY>[,<KEY>]') : [];
+    const badKeys = also.filter((k) => !/^[A-Z][A-Z0-9]+-\d+$/.test(k));
+    if (badKeys.length) fail(`--also takes Jira keys (ABC-123), got ${badKeys.join(', ')}.`);
+    const alsoKeys = [...new Set([...(st.ticketsAlso || []), ...also])];
     const keys = [...new Set([...(st.tickets || []), ...(/^[A-Z][A-Z0-9]+-\d+$/.test(id) ? [id] : [])])];
-    if (!keys.length) fail(`${id} names no Jira ticket. § Asked quotes what the dev asked for instead (rows starting "Dev:").`);
-    const got = keys.map((k) => {
+    if (!keys.length && !alsoKeys.length) fail(`${id} names no Jira ticket. § Asked quotes what the dev asked for instead (rows starting "Dev:"), or read the ticket it points to: ticket ${id} --also <KEY>.`);
+    const got = [...keys, ...alsoKeys.filter((k) => !keys.includes(k))].map((k) => {
       const r = spawnSync(process.execPath, [join(KIT_DIR, 'jira.mjs'), k], { cwd: ROOT, encoding: 'utf8', timeout: 120000 });
-      try { return JSON.parse(r.stdout); } catch { fail(`jira.mjs ${k} failed: ${(r.stderr || r.stdout).trim().slice(0, 400)}`); }
+      try { return { ...JSON.parse(r.stdout), ...(keys.includes(k) ? {} : { also: true }) }; } catch { fail(`jira.mjs ${k} failed: ${(r.stderr || r.stdout).trim().slice(0, 400)}`); }
       return null;
     });
+    if (also.length) { st.ticketsAlso = alsoKeys; writeChange(cfg, id, st); }
     mkdirSync(join(LOGS, id), { recursive: true });
     writeFileSync(ticketFile(id), `${JSON.stringify(got, null, 2)}\n`);
-    print({ saved: `.claude/logs/${id}/ticket.json`, tickets: got.map((t) => `${t.key}: ${t.summary}`), figmaLinks: got.flatMap((t) => t.figmaLinks || []),
+    print({ saved: `.claude/logs/${id}/ticket.json`, tickets: got.map((t) => `${t.key}: ${t.summary}${t.also ? ' (--also: quotable; its AC and frames stay its own)' : ''}`), figmaLinks: got.filter((t) => !t.also).flatMap((t) => t.figmaLinks || []),
       next: 'Quote every acceptance criterion and deciding line from it in proposal.md § Asked, word for word in "…"; one Figma row per frame the change builds.' });
     break;
   }

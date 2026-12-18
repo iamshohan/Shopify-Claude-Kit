@@ -23,6 +23,7 @@ You get a change ID and a mode (`proposal` or `handoff`). The change is in `apps
 - **Uncovered:** an AC line, a Figma frame, a variation, a viewport or a surface no scenario checks. Behaviour described only in § Design or § What changes that no scenario proves (an editor preview, a fallback, an empty state).
 - **Unproven claims:** a "can't be done" or "the platform doesn't allow" line without the target's or component's own reference page for this app's API version. A workaround that goes against the docs and isn't under § Not proven yet with a fallback.
 - **Surprises:** anything the buyer, merchant or client would get that differs from the ticket and isn't under § Needs your attention: a different placement on mobile, an image where the design has text, a missing interaction, a hosted asset the client must upload.
+- **Read another way:** an explicit sentence from the client or CRO ("keep the wording exactly", "only show it once a date is selected") that the proposal follows in another reading without a question at Gate 1. And behaviour no AC asks for (a fallback, an extra state, a generality) that the proposal turns on instead of offering it, off, under § Decided for you.
 - **Should have asked:** a line under § Decided for you that `.claude/rules/app-runs.md` says to ask (a departure from the ticket, something the merchant maintains, money, real alternatives, a contradiction, something hard to undo).
 - **Precedent:** an earlier change in this or a sibling repo that solved the same target or asset question and isn't mentioned, if `app.mjs status` or § Decided names none.
 
@@ -41,6 +42,7 @@ Dropped words: <AC quote → scenario quote> | none (what you compared)        �
 Uncovered: <AC, frame, arm, viewport or surface> | none                      ← proposal
 Unproven claims: <line: what's missing> | none                               ← proposal
 Surprises: <each, with the AC> | none                                        ← proposal
+Read another way: <client sentence → proposal line> | none                   ← proposal
 Should have asked: <Decided-for-you line: why> | none                         ← proposal
 Precedent: <repo/change: what it solved> | none found                         ← proposal
 Client surprises: <each, and whether the comment says it> | none             ← handoff

@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.6.0 — 2026-12-19
+
+**A live check after the deploy, and a follow-up lane without friction.** In ASP-1989, its seven follow-ups, ASP-2026, ASP-2079 and ASP-2081, 9 of 11 changes left their on-screen rows to "after the dev deploys". Those live checks then ran ad hoc and found a 0px gap and four deploys that rolled an earlier change back. Every small fix got its own branch (six for ASP-1989), and an image-URL update sat at verify waiting for blind QA.
+
+- **Live check:** `app.mjs live <ID>`, for a handed-off change after the dev deploys. It lists:
+  - the waived rows
+  - proposal.md § You must still do (a new section, written at verify)
+  - the live rows of the latest earlier change to the same extensions, which fail after a rollback
+
+  Claude measures them read-only on the client's storefront and checkout in kit-browser. A test cart behind the A/B gate is allowed and emptied afterwards; no completed checkout, no admin, nothing written. Results go to the archive's `live.json` (`--file` for a batch). A FAIL starts a quick follow-up on the same branch; a failing rollback row says redeploy instead. It warns when origin's base doesn't hold the change. `CLAUDE.md`'s dev-store rule and `app-qa` carve out exactly this step, and handoff.md ends with it. `__aq.env()` names the store it's on.
+- **Follow-up lane:**
+  - `start --quick` goes on the ticket's branch while it exists. On the base branch it names that branch and the merge to run; a new branch only with `--new-branch`. It says when the base has commits the branch lacks.
+  - `app.mjs quick <ID> --answer "…"` makes a started change with no surfaces a quick one (ASP-2026).
+  - `app.mjs waive <ID> blind --answer "…"`: the dev skips the blind QA run in their words.
+- **QA against checkout's own look.** Seven Figma rows were waived as a "checkout limit" and later built.
+  - The design-extractor reads a component's variants and examples, and checkout's own element of the same kind, before any "can't". It writes node ids as one id, layer names as Figma has them, and UTF-8.
+  - `app-qa` first measures checkout's own headings, rows and section gaps (new `__aq.native()`) as the expected values. Every new visible element gets a gap row against checkout's own.
+  - `waive` refuses a reason that says the platform can't ("limit", "not supported", "cannot set") unless it cites the row that measured checkout's own element, or a shopify.dev page.
+- **Deploy rollbacks:** `predeploy` refuses unpushed commits on the base, since a teammate's deploy from origin would leave them out. It prints the short `shopify app deploy` (`--config` only with several configs) and the labelling flags as an optional extra.
+- **Plans:**
+  - Explicit client sentences are followed literally; another reading is a question at Gate 1. Behaviour no AC asks for (a fallback) is an option, off by default. The outside reviewer checks both.
+  - The builder handles what this store has, exits early on hot paths, and reports generality as an option.
+  - § Decided for you splits "Read or measured" from "Assumed". Each assumed line carries "raise to CRO: yes | FYI | no", and Gate 1 lists them first.
+- **Smaller:**
+  - the security review: skipped for `--quick` unless it grew past 80 lines; otherwise it runs in a subagent and its report goes into `review --found`, not the turn's last word (ASP-2079)
+  - the `network_access` check reads the parsed toml: a commented-out line no longer counts
+  - handoff's `git add` names only this change's paths (ASP-2079 nearly committed ASP-2026's state); the local merge prints one command per line
+  - `/app-setup`: the existing toml and the dev preview by default, a dev app only for install, scope or re-consent flows, a long-lived preview, two devs at once or staging backends. Missing `gh` is no longer a ✗.
+  - `ticket <ID> --also <KEY>`: a ticket the description only points to (ASP-2081) is quotable in § Asked; its AC and frames stay its own
+  - verify fails on an empty locale file (the dev preview refused it)
+  - `project.md` names the theme repo when the app replicates theme logic; recon cites `file:line` for each copied rule
+
+**Both kits, shared code:**
+- Guard false positives from the logs, each with a test for its "still denied" twin:
+  - the QA probe's `__aq.env()` and a page variable named `fs` in kit-browser code (7 denials in one app repo); `require('fs')` and `.env` paths still deny
+  - the Shopify plugin's docs search through a variable (`"$S/search_docs.mjs"`) or after `cd` into the plugin (5 denials, 3 repos)
+  - kit notes batched through a shell function (`n(){ node $k note … "$1"; }`); a function that also reads its argument is still checked
+  - a `sed` expression that names a secret file; the files sed edits are still checked
+  - `node --check file.js`, and a .js file read as shell (a comment "…; Shopify may change" became the program `shopify`)
+  - `git merge --ff-only origin/<this branch>`, like a pull; another branch onto main is still a merge
+- Saving task state retries a Windows EPERM/EBUSY rename for about 1.5 s (a file watcher made `qa-row` fail twice in VSD-384).
+- `jira.mjs <KEY> --attachments` saves the ticket's files to `.claude/logs/<KEY>/attachments/` (POP-1199's scope was a PDF, saved by hand twice); the Jira token never goes to the media redirect. Comments carry their ids.
+
+Theme kit counterparts: 1.18.0 gets the follow-up quick lane, blind QA, literal client sentences and the lean builder. The live check and the deploy checks have no theme counterpart: themes QA on a draft theme of the client's own store, and the kit pushes that theme itself.
+
+## 0.5.1 — 2026-12-18
+
+- **`/voice` and Remote Control work in app repos.** The kit's `settings.json` no longer sets `DO_NOT_TRACK`. Claude Code reads it as "feature flags off", which hid account-gated features. The Shopify plugin's telemetry stays off (`OPT_OUT_INSTRUMENTATION` and the opt-out file), and so do the Shopify CLI's analytics (`SHOPIFY_CLI_NO_ANALYTICS`). The README explains how to set `DO_NOT_TRACK` yourself in `settings.local.json`, and what that costs. Existing repos get it with `node update.mjs` (`settings.json` is a per-install copy). Theme kit: the same change in 1.18.0.
+
 ## 0.5.0 — 2026-11-26
 
 **QA that doesn't grade itself, and proposals anchored to the ticket.** In asmc ASM-924, verify passed and then a blind human QA found five bugs. The scenarios had paraphrased the AC ("two most recent" became "2 review cards"), Figma was never opened, a wrong "no slot there" claim reached Gate 1, and a sibling repo's earlier answer went unread.
@@ -122,8 +171,6 @@ Not done, on purpose: saving the dev store's password in app-kit.json (it saves 
 Changes started before 0.5.0 keep their old checks (`schemaVersion` 2).
 
 Theme kit: no counterpart in this release. It is held for a week to collect feedback. Its plan stage already has the outside reviewer and design extraction; a blind QA agent and § Not proven yet's Gate 2 ordering would be new there and are candidates for its next release.
-
-**`/voice` and Remote Control work in app repos.** The kit's `settings.json` no longer sets `DO_NOT_TRACK`. Claude Code reads it as "feature flags off", which hid account-gated features. The Shopify plugin's telemetry stays off (`OPT_OUT_INSTRUMENTATION` and the opt-out file), and so do the Shopify CLI's analytics (`SHOPIFY_CLI_NO_ANALYTICS`). The README explains how to set `DO_NOT_TRACK` yourself in `settings.local.json`, and what that costs. Added after release without a version bump: run `node update.mjs` to get it (`settings.json` is a per-install copy). Same change in theme kit 1.17.0.
 
 ## 0.4.0 — 2026-11-25
 

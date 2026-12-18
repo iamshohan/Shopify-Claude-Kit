@@ -2,7 +2,10 @@
 // It defines window.__aq on every page from then on, and on the pages already open; measure with browser_evaluate.
 // Checkout and admin extensions render through Shopify's own components, with generated class names and shadow roots,
 // so everything here finds elements by their text and looks through open shadow roots.
-//   __aq.env()                    width, url, which checkout layout (one-page or three steps), collapsed summaries
+//   __aq.env()                    width, url, which checkout layout (one-page or three steps), collapsed summaries, and
+//                                 which store: on the client's live store (app.mjs live) it only reads; nothing here writes
+//   __aq.native()                 checkout's own headings (size, weight) and the gaps between its sections: the expected
+//                                 values for a new block's heading and spacing
 //   __aq.copies('Sicher bei')     every element showing that text: visible or hidden, where, inside which summary
 //   __aq.expand()                 opens every collapsed order summary / details (mobile one-page shows the summary twice)
 //   __aq.box('Sicher bei', ['font-size','color'])   the block's rect and computed styles (getComputedStyle form)
@@ -85,7 +88,20 @@ async (page) => {
         const onePage = /shipping|versand|livraison|envío/.test(text) && /pay now|jetzt (kaufen|bezahlen)|bestellung abschließen|complete order|payer|payer maintenant|pagar/.test(text);
         return { width: innerWidth, height: innerHeight, dpr: devicePixelRatio, url: location.href, readyState: document.readyState,
           checkout: /\/checkouts?\//.test(location.pathname) ? (steps ? 'three steps (breadcrumbs)' : onePage ? 'one page' : 'unknown: look at the page') : null,
-          collapsed: deep().filter((el) => (el.tagName === 'DETAILS' && !el.open) || el.getAttribute('aria-expanded') === 'false').map((el) => norm(el.textContent).slice(0, 50)).slice(0, 10) };
+          collapsed: deep().filter((el) => (el.tagName === 'DETAILS' && !el.open) || el.getAttribute('aria-expanded') === 'false').map((el) => norm(el.textContent).slice(0, 50)).slice(0, 10),
+          // The dev store answers on its myshopify domain; a client's checkout on its own domain is the live store.
+          store: /\.myshopify\.com$/i.test(location.hostname) ? `${location.hostname} (a myshopify domain)` : `${location.hostname}: a custom domain, likely the client's live store. Read only; empty the test cart afterwards` };
+      },
+      native: () => {
+        const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !hiddenBy(el); };
+        const section = (el) => { for (let n = el; n && n.nodeType === 1; n = n.parentElement || n.getRootNode()?.host) if (n.tagName === 'SECTION') return n; return null; };
+        const heads = deep().filter((el) => (/^H[1-4]$/.test(el.tagName) || el.getAttribute('role') === 'heading') && visible(el) && norm(shown(el)));
+        const rows = heads.map((h) => ({ h, s: section(h) }));
+        const secs = [...new Map(rows.filter((r) => r.s).map((r) => [r.s, r])).values()].map(({ h, s }) => ({ text: norm(shown(h)).slice(0, 50), r: s.getBoundingClientRect() })).sort((a, b) => a.r.top - b.r.top);
+        const gaps = [];
+        for (let i = 1; i < secs.length; i++) if (secs[i].r.top >= secs[i - 1].r.bottom - 1) gaps.push({ between: [secs[i - 1].text, secs[i].text], gap: `${Math.round(secs[i].r.top - secs[i - 1].r.bottom)}px` });
+        // Heading to its own content: __aq.gap('<heading>', '<first line under it>').
+        return { headings: rows.map(({ h }) => ({ text: norm(shown(h)).slice(0, 50), tag: h.tagName.toLowerCase(), css: css(h, ['font-size', 'font-weight', 'line-height', 'color']) })), sectionGaps: gaps };
       },
       copies: (text) => byText(text).map((el) => ({ tag: el.tagName.toLowerCase(), visible: !hiddenBy(el), hiddenBy: hiddenBy(el), rect: hiddenBy(el) ? null : rect(el), inside: where(el), text: norm(shown(el)).slice(0, 80) })),
       expand: () => {

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Generated from shared/jira.mjs by scripts/sync-shared.mjs: edit that file, then run node scripts/sync-shared.mjs.
-// Reads a Jira ticket (read-only) and prints compact JSON for the kit's commands. Writes nothing.
+// Reads a Jira ticket (read-only) and prints compact JSON for the kit's commands. Writes nothing in Jira; --attachments
+// saves the ticket's files into the task's logs folder.
 // Custom fields are reported by their display names, so any Jira project works without field ids.
 // Credentials: JIRA_USER and JIRA_API_TOKEN from the environment, .claude/.env.local or ~/.claude/.env. The site: JIRA_BASE_URL
 // from those files, else jiraBaseUrl from the kit's settings (or JIRA_BASE_URL from the environment), atlassian.net only.
@@ -8,8 +9,9 @@
 const HELP = `Usage:
   node .claude/kit/jira.mjs <KEY>                ticket, links, mentioned keys, estimates, comments
   node .claude/kit/jira.mjs <KEY> --no-comments  the same without comments (for related tickets)
+  node .claude/kit/jira.mjs <KEY> --attachments  also save the attachments (PDF briefs, screenshots) to .claude/logs/<KEY>/attachments/
   node .claude/kit/jira.mjs --check              which credentials would be used (never prints the token)`;
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
@@ -233,7 +235,7 @@ for (const [id, value] of Object.entries(f)) {
 
 const description = text(f.description);
 const commentList = (comments?.comments || []).map((cm) => ({
-  author: cm.author?.displayName || null, date: (cm.created || '').slice(0, 10), text: adf(cm.body).trim().slice(0, 3000),
+  id: cm.id, author: cm.author?.displayName || null, date: (cm.created || '').slice(0, 10), text: adf(cm.body).trim().slice(0, 3000),
 })).filter((cm) => cm.text && cm.text !== '[image]');
 
 const allText = [f.summary, description, ...Object.values(fields), ...commentList.map((cm) => cm.text)].join('\n');
@@ -243,6 +245,30 @@ const prefixes = readConfig({ required: false })?.ticketPrefixes || [];
 const looksLikeTicket = (k) => (prefixes.length ? prefixes.includes(k.split('-')[0]) : !/^(UTF|ISO|SHA|RFC|ES|TLS|HTTP|H|X)-/.test(k));
 const mentioned = [...new Set(allText.match(/\b[A-Z][A-Z0-9]+-\d+\b/g) || [])].filter((k) => k !== key && !linked.has(k) && looksLikeTicket(k));
 const allUrls = [...urls(f.description), ...urls(Object.values(f)), ...commentList.flatMap((cm) => cm.text.match(/https?:\/\/[^\s)>\]]+/g) || [])];
+
+// ── Attachments (--attachments) ──
+
+// The content URL redirects to Atlassian's media host with its own short-lived token: the Jira token goes only to the
+// Jira site, never to the redirect. 25 MB a file, 20 files.
+const saved = {};
+if (argv.includes('--attachments')) {
+  const dir = join(CLAUDE_DIR, 'logs', issue.key, 'attachments');
+  for (const a of (f.attachment || []).slice(0, 20)) {
+    const name = String(a.filename || a.id).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/^\.+/, '_').slice(0, 120);
+    if (a.size > 25 * 1024 * 1024) { saved[a.id] = `skipped: ${Math.round(a.size / 1048576)} MB`; continue; }
+    try {
+      let res = await fetch(`${c.base}/rest/api/3/attachment/content/${encodeURIComponent(a.id)}`, {
+        redirect: 'manual', headers: { Authorization: 'Basic ' + Buffer.from(`${c.user}:${c.token}`).toString('base64') },
+      });
+      const to = res.status >= 300 && res.status < 400 && res.headers.get('location');
+      if (to) res = await fetch(new URL(to, c.base), { redirect: 'follow' });
+      if (!res.ok) { saved[a.id] = `failed: HTTP ${res.status}`; continue; }
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, name), Buffer.from(await res.arrayBuffer()));
+      saved[a.id] = `.claude/logs/${issue.key}/attachments/${name}`;
+    } catch (e) { saved[a.id] = `failed: ${e.message}`; }
+  }
+}
 
 // ── Output ──
 
@@ -268,7 +294,7 @@ print({
   description,
   fields,
   estimates,
-  attachments: (f.attachment || []).map((a) => ({ name: a.filename, type: a.mimeType, url: a.content })),
+  attachments: (f.attachment || []).map((a) => ({ name: a.filename, type: a.mimeType, size: a.size, url: a.content, ...(saved[a.id] ? { saved: saved[a.id] } : {}) })),
   remoteLinks: (remote || []).map((r) => ({ title: r.object?.title || null, url: r.object?.url || null })),
   figmaLinks: [...new Set(allUrls.filter((u) => /figma\.com/.test(u)))],
   comments: withComments ? commentList : 'skipped (--no-comments)',

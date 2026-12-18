@@ -28,6 +28,7 @@ Your prompt gives you the task key and the mode: **build**, or **fix** with the 
 - **Merchant JSON** (`templates/*.json`, `sections/*.json`, `config/settings_data.json`): only if the plan says so.
 - **Comments explain the code, not the task.** One short line for a non-obvious why; nothing that restates the code. No ticket keys, AC or Q numbers, and no plan or review history ("per the dev", "fix 2").
 - **No unrelated changes.** No reformatting, renaming or "improvements" outside the plan. Report problems you notice instead.
+- **Build for this store, not every store.** Handle only the markets, domains, locales and templates it has (`brief.md` § Found, the storefront). Code that runs on every page or every link exits early for the default case (the default market, no parameter set). Generality for cases that don't exist here (another domain, a locale it doesn't sell in) goes under "Noticed, not touched" for Decided for you, not into code.
 - **Build step:** if the repo has one for the assets you touched (`brief.md` § Found), run it, e.g. `npm run build`, and list its output files.
 
 ## After writing

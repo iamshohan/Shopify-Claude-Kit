@@ -23,10 +23,10 @@ You are running the Shopify App Kit for one change.
 2. `.claude/app-kit.json` missing → tell the dev to run `/app-setup`, and stop.
 3. Once per session: `node .claude/kit/shopify.mjs cli-check`. Problems → show them and stop: the kit may no longer match the CLI.
 4. Run `node .claude/kit/app.mjs status <ID>`.
-   - **Archived:** status says what's left (commit, push, the handoff). Do that. Only if the dev says the ticket was reopened, start it again below.
+   - **Archived:** status says what's left (commit, push, the handoff). Do that. The dev says it's deployed → the live check: load `app-qa` and do its § 6. A fix to it → a new `--quick` change on the same branch. Only if the dev says the ticket was reopened, start it again below.
    - **Not started:**
      1. `git status --porcelain`. Uncommitted app changes → ask the dev what to do with them. Never stash or discard without asking.
-     2. `git fetch origin`, then the `git switch -c <branch> --no-track …` status printed (`--no-track`: a branch that tracks the base can send a push there). A branch that already exists: reuse it when it holds only this change's own commits, and say so; ask the dev only otherwise. **A small fix to a change whose PR is still open** (`--quick`, below): don't cut a branch; stay on, or `git switch` to, that change's branch, so the fix lands in the same PR.
+     2. `git fetch origin`, then the `git switch -c <branch> --no-track …` status printed (`--no-track`: a branch that tracks the base can send a push there). A branch that already exists: reuse it when it holds only this change's own commits, and say so; ask the dev only otherwise. **A small fix to a handed-off change** (`--quick`, below): don't cut a branch; `git switch` to that ticket's branch while it exists (merged or not) and `git merge --no-edit origin/<base>`. A new branch only when the dev asks.
      3. `node .claude/kit/app.mjs start <ID> --type <type> --title "<one line>"`, adding `--test` when the arguments include it or the dev calls it a test run, and `--quick` for a small fix with no surfaces (a colour, a size, a text: often right after a handoff).
 5. Status names the current stage and its skill. **Load that skill with the Skill tool and do only that stage.**
 6. When the stage's "Done when" holds, run `node .claude/kit/app.mjs done <ID> <stage>` (gates also need `--answer "<the dev's words>"`). If it refuses, its message says what's missing.

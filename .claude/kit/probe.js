@@ -17,6 +17,7 @@
  *   await __qa.motion('.slider', 600)     did it actually move
  *   __qa.snap() -> act -> __qa.diff()     what an interaction really changed
  *   __qa.errors()               console errors + failed requests since injection
+ *   __qa.clear()                hide the preview bar and cookie banners before clicking (after every navigation)
  *   __qa.report()               the ledger — every call, its value, its caveats
  *   __qa.reset()                clear the ledger between criteria
  *
@@ -473,6 +474,30 @@
       .map((r) => ({ url: r.name, status: r.responseStatus })).slice(0, 20),
   });
 
+  // ── Overlays ──
+  // Shopify's preview bar and cookie banners sit over the page and swallow clicks (three timed-out clicks in one real
+  // run). Hidden, not dismissed: accepting a banner writes a consent cookie, and a hidden one leaves the store's
+  // consent state alone. Run it after every navigation; a reload brings them back.
+  const OVERLAYS = [
+    '#PBarNextFrameWrapper', '#preview-bar-iframe', '#PBarNextFrame',
+    '#shopify-pc__banner', '#shopify-pc__prefs', '.cc-window', '#onetrust-consent-sdk', '#CybotCookiebotDialog',
+    '#usercentrics-root', '#cmpwrapper', '.pd-cookie-banner-window', '#cookie-banner', '#cookiebanner',
+  ];
+  const clear = () => {
+    const hidden = [];
+    const hide = (el) => { if (el.style.getPropertyValue('display') !== 'none') { el.style.setProperty('display', 'none', 'important'); hidden.push(tag(el)); } };
+    for (const s of OVERLAYS) all(s).forEach(hide);
+    // Unnamed banners: a fixed layer whose id or class says cookie or consent.
+    for (const el of all('body *')) {
+      const name = (el.id + ' ' + (typeof el.className === 'string' ? el.className : '')).toLowerCase();
+      if (!/cookie|consent|gdpr/.test(name)) continue;
+      const pos = getComputedStyle(el).position;
+      if (pos === 'fixed' || pos === 'sticky') hide(el);
+    }
+    return { verdict: hidden.length ? 'HIDDEN ' + hidden.length : 'NOTHING TO HIDE', hidden: hidden.slice(0, 10),
+             caveats: [] };
+  };
+
   // ── The ledger ──
 
   // Every probe call records itself. The report's `How` column is then emitted
@@ -536,7 +561,7 @@
   // ── window.__qa ──
   // Every probe goes through record(), so the ledger sees it; report, reset, tag and box are not recorded.
 
-  const api = { env, live, see, text, css, why, gap, pad, gutter, overflow, shift, motion, snap, diff, errors };
+  const api = { env, live, see, text, css, why, gap, pad, gutter, overflow, shift, motion, snap, diff, errors, clear };
   const wrapped = {};
   for (const k of Object.keys(api)) wrapped[k] = record(k, api[k]);
 

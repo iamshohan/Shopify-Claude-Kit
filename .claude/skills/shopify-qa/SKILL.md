@@ -27,7 +27,7 @@ Never write "QA passed" while any row is FAIL, NOT TESTED or BLOCKED.
 4. **Two browsers, each for what it's safe for.**
    - **Storefront (the draft, live for comparison): `kit-browser`** (`mcp__kit-browser__*`), isolated and logged in nowhere. Missing: stop and ask the dev to add it (the command is in `/shopify-setup`) and restart; the storefront isn't measured in Chrome, which can't set the viewport.
    - **Theme editor and admin: Chrome** (load the `claude-in-chrome` skill, open a new tab and keep it in front: background tabs freeze timers). It runs as the dev's admin account.
-5. **Overlays first.** Shopify's preview bar (`#PBarNextFrameWrapper`), cookie banners and newsletter popups block clicks and hit tests: in kit-browser, accept only the necessary cookies, close popups and hide the preview bar before measuring. Never in the dev's Chrome.
+5. **Overlays first.** Shopify's preview bar, cookie banners and newsletter popups block clicks and hit tests: in kit-browser, run `__qa.clear()` on every page before clicking (it hides the preview bar and cookie banners) and close popups. Never in the dev's Chrome.
 6. **Viewports.** `browser_resize` to each size the criteria need, then read `innerWidth` back. `browser_click` takes a CSS selector or a ref from `browser_find`. Actions return no snapshot; take `browser_snapshot` only when you need the page's structure. Touch-only behaviour stays a by-hand row.
 7. **Order.** Page by page, then viewport by viewport: measure every criterion for that page and width before navigating again.
 8. **Plain HTML checks** (does the draft render X, which theme served it): `node .claude/kit/shopify.mjs fetch <KEY> <path> --find <text>`, no browser.
@@ -89,9 +89,15 @@ Never write "QA passed" while any row is FAIL, NOT TESTED or BLOCKED.
    - BLOCKED (password page, bot protection, wrong theme): report it as BLOCKED. Rate-limited even after its retries: compare in kit-browser instead (the section ids under `main` and the feature prefix), and say so in How.
 5. **Console errors** on each target page: `__qa.errors()`.
 
+### Blind QA
+
+Once your own rows pass (or came back from a fix round), run the `blind-qa` agent; skip it for a small fix (the plan skipped its independent check) and in a follow-up after handoff. Its prompt: the key; the preview URL and draft id; how to get the change on screen (pages, steps; for an A/B port, the force link for control and the variant); the viewports; the store's locales and markets (`__qa.env()` and the storefront's language and country selectors). Never the plan, the brief or your rows: its value is that it doesn't share them. Unlock the storefront password in kit-browser first.
+
+Record its whole table in one call: write `[{ "criterion": "…", "expected": "…", "verdict": "PASS", "measured": "…", "how": "…" }]` to `.claude/logs/<KEY>/blind.json`, then `kit.mjs qa-add <KEY> --source blind --file .claude/logs/<KEY>/blind.json`. A blind FAIL is a FAIL: fix it like your own. If you think it misread the ticket, ask the dev; it stays open unless they accept it by name at Gate 2. Skipping blind QA needs the dev's own words: `kit.mjs done <KEY> qa --answer "<their words>"`.
+
 ### The report
 
-- **§ You must still do** (top of the report): one numbered line per BLOCKED or NOT TESTED row, saying where and how the dev checks it ("#22 Open the draft on a phone and swipe the gallery: it must snap to each image"). A check that changes store data uses a test entry the task created or a preview, never a live value. Add any ticket AC not delivered, and each file status lists under "Live edits since the base" (live's edit there is replaced at merge unless the branch carries it).
+- **§ You must still do** (top of the report): one numbered line per BLOCKED or NOT TESTED row, saying where and how the dev checks it ("Row 22: open the draft on a phone and swipe the gallery: it must snap to each image"). Name rows as "row n", never "#n": text from here reaches the PR, where GitHub links #n to another PR. A check that changes store data uses a test entry the task created or a preview, never a live value. Add any ticket AC not delivered, and each file status lists under "Live edits since the base" (live's edit there is replaced at merge unless the branch carries it).
 - **§ Criteria:** `#`, criterion, expected, measured, how, verdict. Measured and How about 15 words each: the probe call or command and the number that decided it; longer evidence in a file the cell names.
 - **§ Summary:** "N criteria: x PASS, y FAIL, z NOT TESTED, w BLOCKED." and "Gates: theme ✓ <id>, viewport ✓ <widths>."
 - **Screenshots** only for what a human must judge visually, in `.claude/logs/<KEY>/screenshots/`.
@@ -105,7 +111,9 @@ Ask instead of fixing when:
 - the fix touches a price or a discount, changes what the merchant controls, or adds a setting or definition;
 - 2 rounds didn't fix it.
 
-**Done when:** every criterion has a verdict recorded with qa-row, no FAIL is left that you could fix, the draft is at the branch head, and the summary is written. Then `kit.mjs done <KEY> qa`.
+**A follow-up** (status says FOLLOW-UP): measure its new rows, re-measure the rows on pages the fix touches, and carry the rest with a reason (`qa-row --carry`). Run the customizer and regression checks only where the fix reaches them. Update § Summary.
+
+**Done when:** every criterion has a verdict recorded with qa-row, the blind QA rows are recorded, no FAIL is left that you could fix, the draft is at the branch head, and the summary is written. Then `kit.mjs done <KEY> qa`.
 
 ## Stage: accept (Gate 2)
 
@@ -116,7 +124,7 @@ Ask instead of fixing when:
    - § You must still do, as written
    - "Since the plan was approved" from `kit.mjs status <KEY>` (files the plan didn't name, plan changes), or "none"
    - anything the dev should decide about, at most three lines
-2. AskUserQuestion: "QA result for <KEY>". Options: **Accept, I'll do the N checks** (or **Accept** when nothing is open), **Fix the failures** (only with a FAIL left), and **I'll test more first**. A FAIL left open is accepted only by naming it as "#n" in the answer. When "not proven yet" rows didn't pass, replace the first option with **Use the fallback for #…** and **Accept #… untested** (the dev's risk, named), naming every such criterion that isn't PASS (each Not proven yet row's "QA #" column) in both labels.
+2. AskUserQuestion: "QA result for <KEY>" (a follow-up: one question, "Fixed and checked on the preview: OK to hand off?"). Options: **Accept, I'll do the N checks** (or **Accept** when nothing is open), **Fix the failures** (only with a FAIL left), and **I'll test more first**. A FAIL left open is accepted only by naming it as "#n" in the answer. When "not proven yet" rows didn't pass, replace the first option with **Use the fallback for #…** and **Accept #… untested** (the dev's risk, named), naming every such criterion that isn't PASS (each Not proven yet row's "QA #" column) in both labels.
 3. Then:
    - **Accept** (or **Accept #… untested**) → `kit.mjs done <KEY> accept --answer "<their words>"`.
    - **Use the fallback for #…** → `kit.mjs back <KEY> build --reason "fallback for #…"`, record it under plan.md § Amendments, and continue as for fixes.

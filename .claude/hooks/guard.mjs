@@ -17,7 +17,7 @@ import {
   WRITE_VERBS, scriptProblem, shellWrites, isGlob, searchesSecrets, pushRouting, discardsWork, checkPush as checkPushCore,
   tagPush, ghMerges, textFromFile, ghRunsWorkflow, ghReleases, runsShopifyCli, repoGit, WRAPPER_PATH, CLI_WORD, CLI_PATH, cliPackage, envFileIn, secretText, dumpsEnv,
   ENV_DUMP_WHY, CLI_LOGIN, SECRET_VAR, SECRET_READ, SECRET_PATH, redact, logPath, enforceMode, emit, scriptDir, userSettings, pushIn, runGuard,
-  scriptRun, runCodeDecision, RUN_CODE_TOOL, claudeGlobReachesSecret, secretFiles,
+  scriptRun, runCodeDecision, RUN_CODE_TOOL, claudeGlobReachesSecret, secretFiles, kitTextFunctions,
 } from '../kit/guard-core.mjs';
 
 // ── Rules: patterns, verb lists and messages ──
@@ -97,11 +97,12 @@ const outsideRepo = (dir) => { const rel = relative(ROOT, dir); return rel.start
 const checkPush = (args, prot) => checkPushCore(args, prot, (ref) => (ref.toLowerCase().endsWith(TEST_SUFFIX)
   ? `"${ref}" belongs to a test run of the kit, which is never pushed. The draft gets the files through shopify.mjs push; handoff skips the push.` : null));
 
-/** True if a package script's body runs the Shopify CLI or Theme Kit. */
-function scriptRunsCli(body) {
+/** True if a package script's body (or a script file) runs the Shopify CLI or Theme Kit. */
+function scriptRunsCli(body, file = '') {
   const masked = body.replace(WRAPPER_PATH, ' KIT_WRAPPER ');
-  return CLI_WORD.test(masked) || CLI_PATH.test(masked) || CLI_PKG.test(masked) || LIVE_THEME.test(masked)
-    || segments(masked).some((s) => THEMEKIT.test(s.replace(/^&\s*/, '')) || runsShopifyCli(s));
+  if (CLI_WORD.test(masked) || CLI_PATH.test(masked) || CLI_PKG.test(masked) || LIVE_THEME.test(masked)) return true;
+  // JavaScript isn't shell: split into "commands", a comment like "; Shopify may change" read as the program shopify.
+  return !/\.[cm]?[jt]s$/i.test(file) && segments(masked).some((s) => THEMEKIT.test(s.replace(/^&\s*/, '')) || runsShopifyCli(s));
 }
 
 // ── Kit wrapper calls, gates and config ──
@@ -246,11 +247,13 @@ function decideCommand(raw, ctx, depth = 0, cwd = null) {
 
   // Commit and tag messages, PR and issue text, and the text a kit.mjs call records (notes, gate answers) are text;
   // everything else is scanned. A $( or a backtick in that text runs something, and a redirect writes a file: those stay scanned.
+  const textFns = kitTextFunctions(cmd, 'kit');
   const isText = (s) => {
     if (substitutes(s) || redirects(s) || textFromFile(s)) return false;
     if (['commit', 'tag'].includes(gitCommand(s)?.sub)) return true;
     const { w, i } = program(stripRedirects(s));
     if (/^gh(\.exe)?$/i.test(w[i] || '') && /^(pr|issue)$/.test(w[i + 1] || '') && /^(create|edit|comment)$/.test(w[i + 2] || '')) return true;
+    if (textFns.has(w[i])) return true;
     return /^node(\.exe)?$/i.test(w[i] || '') && /(^|[\\/])\.claude[\\/]kit[\\/]kit\.mjs$/i.test(w[i + 1] || '');
   };
   const live = segs.filter((s) => !isText(s));
@@ -319,7 +322,7 @@ function decideCommand(raw, ctx, depth = 0, cwd = null) {
     const ran = !ctx.master() && scriptRun(seg);
     const ranAt = ran && dirAfter(ran, dir ?? ROOT);
     const ranRel = ranAt && relative(ROOT, ranAt).replaceAll('\\', '/');
-    if (ranRel && !/^\.claude\/(kit|hooks)\//i.test(ranRel) && scriptRunsCli(ctx.read(ranRel) ?? '')) {
+    if (ranRel && !/^\.claude\/(kit|hooks)\//i.test(ranRel) && scriptRunsCli(ctx.read(ranRel) ?? '', ranRel)) {
       return { decision: 'deny', reason: `${ranRel} runs the Shopify CLI or Theme Kit. Use node .claude/kit/shopify.mjs, or ask the dev to run the script.` };
     }
     // A deny, not a prompt: the Grep tool does the same search without the token, so the agent just switches.
@@ -346,11 +349,13 @@ function decideCommand(raw, ctx, depth = 0, cwd = null) {
       const why = checkPush(g.args, prot) || (here ? pushRouting(g.args, ctx.gitConfig) || tagPush(g.args, ctx.isTag) : null);
       if (why) return { decision: 'deny', reason: why };
     }
-    // git pull origin X on main merges X into main; pulling the checked-out branch's own name only updates it.
-    const pulled = g.sub === 'pull' ? g.args.filter((a) => !a.startsWith('-')).slice(1) : [];
+    // git pull origin X on main merges X into main; pulling the checked-out branch's own name only updates it, and so
+    // does git merge --ff-only origin/<that branch>.
+    const pulled = g.sub === 'pull' ? g.args.filter((a) => !a.startsWith('-')).slice(1)
+      : g.sub === 'merge' && g.args.includes('--ff-only') ? g.args.filter((a) => !a.startsWith('-')).map((a) => (/^origin\//.test(a) ? a.slice(7) : `\0${a}`)) : [];
     if (here && (['commit', 'merge', 'rebase', 'cherry-pick', 'revert', 'am'].includes(g.sub) || pulled.length)) {
       if (branch === undefined) branch = ctx.branch();
-      if (pulled.length && (branch === null || pulled.every((b) => b.toLowerCase() === branch.toLowerCase()))) { /* its own upstream, or unknown */ }
+      if (pulled.length && (branch === null ? g.sub === 'pull' : pulled.every((b) => b.toLowerCase() === branch.toLowerCase()))) { /* its own upstream, or a pull on an unknown branch */ }
       else if (branch === null) hold({ decision: 'ask', reason: `The guard couldn't read which branch is checked out, so it can't tell whether this ${g.sub} lands on a protected branch (${prot.join(', ')}). Allow it?` });
       else if (prot.some((b) => b.toLowerCase() === String(branch).toLowerCase())) {
         return { decision: 'deny', reason: `That runs on "${branch}", which is protected. Switch to the task branch first (the build stage creates it).` };
@@ -642,6 +647,18 @@ function selftest() {
     [bash('git switch main && git commit -m "x"'), 'deny'],
     [bash(`git checkout main && git merge ${K}`), 'deny'],
     [bash(`git merge ${K}`), 'deny', ctx('master')],
+    // a fast-forward to the branch's own upstream only updates it (like git pull); anything else onto main is still a merge
+    [bash('git switch master && git merge --ff-only origin/master && git log --oneline -1'), null],
+    [bash('git merge --ff-only origin/main -q'), null, ctx('main')],
+    [bash(`git merge --ff-only origin/${K}`), 'deny', ctx('main')], [bash('git merge --ff-only main'), 'deny', ctx('main')],
+    [bash('git merge --ff-only origin/main'), 'ask', ctx(null)],
+    // text, not commands: notes batched through a shell function, a sed expression, a syntax check, the plugin's docs search
+    [bash(`k=".claude/kit/kit.mjs"; n(){ node $k note ${K} "$1" --kind "$2" || { sleep 2; node $k note ${K} "$1" --kind "$2"; }; sleep 1; }\nn "qa-row failed: never read .env or config.yml" kit`), null],
+    [bash(`n(){ node .claude/kit/kit.mjs note ${K} x; cat "$1"; }; n .env`), 'deny'],
+    [bash("sed -i 's|^- old|- never cat .env or config.yml|' notes/MEMORY.md"), null], [bash('sed -n 1p .env'), 'deny'],
+    [bash('cd D:/repo; node --check assets/custom.js && echo ok'), null],
+    [bash(`S="C:/x/.claude/plugins/cache/p/shop${''}ify-ai-toolkit/2.1.2/skills/shop${''}ify/scripts"; OPT_OUT_INSTRUMENTATION=true node "$S/search_docs.mjs" "shop${''}ify theme pull --only flags"`), null],
+    [bash(`cd "C:/x/plugin"; node scripts/search_docs.mjs "shop${''}ify theme preview --overrides"`), null],
     [bash('gh pr merge 21 --squash'), 'deny'],
     // the branch can't be read: a commit or merge asks instead of passing
     [bash('git commit -m x'), 'ask', ctx(null)], [bash(`git merge origin/${K}`), 'ask', ctx(null)], [bash('git status'), null, ctx(null)],
@@ -823,6 +840,8 @@ function selftest() {
     [{ tool_name: 'mcp__kit-browser__browser_run_code_unsafe', tool_input: { filename: 'tmp/read-secrets.js' }, cwd: ROOT }, 'deny'],
     [{ tool_name: 'mcp__kit-browser__browser_run_code_unsafe', tool_input: { code: 'async (page) => require("fs").readFileSync(".claude/.env.local", "utf8")' } }, 'deny'],
     [{ tool_name: 'mcp__kit-browser__browser_run_code_unsafe', tool_input: { code: 'async (page) => page.evaluate(() => document.title)' } }, null],
+    [{ tool_name: 'mcp__kit-browser__browser_run_code_unsafe', tool_input: { code: 'async (page) => page.evaluate(() => { const fs = getComputedStyle(document.body).fontSize; return [fs, __aq.env().width]; })' } }, null],
+    [{ tool_name: 'mcp__kit-browser__browser_run_code_unsafe', tool_input: { code: "async (page) => page.goto('file:///repo/.claude/.env.local')" } }, 'deny'],
     [file('Write', `.claude/logs/${K}/state.json`), 'deny', ctx(K, {}, true)],
     [bash('cp x .claude/kit/kit.mjs'), null, ctx(K, {}, true)], [bash('cp x .claude/hooks/guard.mjs'), 'ask', ctx(K, {}, true)],
     // another repository: this repo's protected branch doesn't apply; pushes are checked wherever they run

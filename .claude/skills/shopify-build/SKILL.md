@@ -16,7 +16,7 @@ user-invocable: false
      1. `git fetch origin`, `git branch --list` and `git ls-remote --heads origin`: a local or remote branch matching the key, ignoring case? Ask the dev: **"Reuse it"** → `git switch <it>`, base `git merge-base origin/<baseBranch> HEAD`; or **"New branch <KEY>-kit"**. Never create a second branch whose name differs only by case.
      2. Otherwise `git switch --no-track -c <branch> origin/<baseBranch>`, with the name from status.
      3. `kit.mjs set <KEY> branch=<branch> base=<sha>` (the sha from `git rev-parse origin/<baseBranch>`, or the merge-base when reusing).
-2. **Implement.** Spawn `theme-builder` with the key and `mode: build` (a fix loop: `mode: fix`, with the failing QA rows or review findings in the prompt), and wait for its "As built" report. It runs theme check on its change; theme files you change after it (a review fix of your own) need `node .claude/kit/shopify.mjs check <KEY>` again.
+2. **Implement.** Spawn `theme-builder` with the key and `mode: build` (a fix loop: `mode: fix`, with the failing QA rows or review findings in the prompt; a follow-up: `mode: fix` with its rows, recorded first with `qa-add` as status says), and wait for its "As built" report. It runs theme check on its change; theme files you change after it (a review fix of your own) need `node .claude/kit/shopify.mjs check <KEY>` again.
 3. Append the report to `plan.md` § As built.
 4. **Review,** with fresh eyes (the builder doesn't review its own work).
    1. Stage first, with the "Stage with:" line from `kit.mjs status <KEY>`, so new files count. Run the `code-review` skill with `high`, or `medium` when the diff is under about 150 changed lines and touches no shared file (`git diff --cached --shortstat`; `reach` lists shared files). Drop findings that restate a § Decided choice or a winner value, and list them once as "intentional".
@@ -26,6 +26,7 @@ user-invocable: false
       - No hardcoded storefront copy, URLs or product IDs: every string in settings or locale files, in the locales § Decided names (all, if it names none).
       - Schema: presets when the merchant places it; unique setting ids; defaults equal the winner for A/B ports; ranges bounded; `visible_if` correct.
       - Empty states handled: blank metafield, no blocks, missing image.
+      - Lean: only the markets, domains, locales and templates this store has; code that runs on every page or link returns early in the default case. Generality for cases the store doesn't have goes back to the builder to remove (a line under Decided for you if it matters).
       - JS: no globals; the theme's own events; re-initialises on `shopify:section:load`; no console errors.
       - CSS scoped to the feature prefix; no `!important` unless the neighbouring code uses it.
       - No edits to minified vendor files; merchant JSON only where the plan says so; nothing unrelated changed.
