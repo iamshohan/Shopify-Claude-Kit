@@ -155,6 +155,7 @@ The logs are history, not a knowledge base: every task reads the code fresh.
 | A `done` is refused | it lists what's missing; "Worth a look" lines don't block |
 | The guard blocks a harmless command that mentions "shopify" | use the Grep tool, or rephrase |
 | You need a CLI command the wrapper doesn't have | run it yourself with `!`; the guard only watches Claude |
+| `/voice` or Remote Control is missing | something sets `DO_NOT_TRACK`, which Claude Code reads as "feature flags off". The kit doesn't set it: its `settings.json` turns off only the Shopify plugin's telemetry (`OPT_OUT_INSTRUMENTATION`) and the CLI's analytics. If you want `DO_NOT_TRACK` anyway, put it in `.claude/settings.local.json` under `env` (updates keep that file) and accept losing those features. |
 
 ## Not in the kit
 

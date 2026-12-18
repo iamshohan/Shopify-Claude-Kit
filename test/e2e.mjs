@@ -85,6 +85,9 @@ try {
   const local = () => (existsSync(localPath) ? readFileSync(localPath, 'utf8') : '');
   const again = reinstall();
   ok('an update leaves no settings.local.json while settings.json is the kit\'s own', again.status === 0 && !existsSync(localPath), again.stdout);
+  // Claude Code reads DO_NOT_TRACK as "feature flags off" and hides /voice and Remote Control; the Shopify opt-outs don't need it.
+  const kitEnv = JSON.parse(readFileSync(settingsPath, 'utf8')).env || {};
+  ok('installed settings opt out of Shopify telemetry without DO_NOT_TRACK', kitEnv.OPT_OUT_INSTRUMENTATION === 'true' && kitEnv.SHOPIFY_CLI_NO_ANALYTICS === '1' && !('DO_NOT_TRACK' in kitEnv), JSON.stringify(kitEnv));
   // Playwright MCP's output folder at the repo root: excluded locally, once, without touching the repo's .gitignore.
   write('.playwright-mcp/console.log', 'x\n');
   const excludeText = readFileSync(join(repo, '.git', 'info', 'exclude'), 'utf8');

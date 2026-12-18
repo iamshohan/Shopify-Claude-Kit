@@ -60,6 +60,8 @@
 
 Net size: 22 files, about 40 lines fewer; the cut rules' code went, and each new allow got a test.
 
+**`/voice` and Remote Control work in theme repos.** The kit's `settings.json` no longer sets `DO_NOT_TRACK`. Claude Code reads it as "feature flags off", which hid account-gated features. The Shopify plugin's telemetry stays off (`OPT_OUT_INSTRUMENTATION` and the opt-out file), and so do the CLI's analytics. The team guide's Troubleshooting table explains how to set `DO_NOT_TRACK` yourself in `settings.local.json`, and what that costs. Added after release without a version bump: run `node update.mjs` to get it. Same change in app kit 0.5.0.
+
 ## 1.16.1 — 2026-11-25
 
 - **The standing yes is on by default:** `/shopify-setup` sets `chromeWithoutAsking` to `["connect-draft", "definitions"]` without asking, also on a re-run that finds it missing, and says so in its summary. The dev removes the setting to be asked again; the checkout copy still always asks. Repos updated to this version get it the next time `/shopify-setup` runs. App kit: no counterpart, it offers no Chrome steps.

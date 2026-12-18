@@ -1,9 +1,5 @@
 # Changelog
 
-## 0.5.1 — 2026-12-18
-
-- **`/voice` and Remote Control work in app repos again.** The kit's `settings.json` no longer sets `DO_NOT_TRACK`. Claude Code reads it as "feature flags off", which hid account-gated features. The Shopify plugin's telemetry stays off (`OPT_OUT_INSTRUMENTATION` and the opt-out file), and so do the Shopify CLI's analytics (`SHOPIFY_CLI_NO_ANALYTICS`). The README explains how to set `DO_NOT_TRACK` yourself in `settings.local.json`, and what that costs. Existing repos get the change with `node update.mjs`: `settings.json` is a per-install copy. Theme kit: the same line is in its `settings.json`; that change goes in the next theme release.
-
 ## 0.5.0 — 2026-11-26
 
 **QA that doesn't grade itself, and proposals anchored to the ticket.** In asmc ASM-924, verify passed and then a blind human QA found five bugs. The scenarios had paraphrased the AC ("two most recent" became "2 review cards"), Figma was never opened, a wrong "no slot there" claim reached Gate 1, and a sibling repo's earlier answer went unread.
@@ -126,6 +122,8 @@ Not done, on purpose: saving the dev store's password in app-kit.json (it saves 
 Changes started before 0.5.0 keep their old checks (`schemaVersion` 2).
 
 Theme kit: no counterpart in this release. It is held for a week to collect feedback. Its plan stage already has the outside reviewer and design extraction; a blind QA agent and § Not proven yet's Gate 2 ordering would be new there and are candidates for its next release.
+
+**`/voice` and Remote Control work in app repos.** The kit's `settings.json` no longer sets `DO_NOT_TRACK`. Claude Code reads it as "feature flags off", which hid account-gated features. The Shopify plugin's telemetry stays off (`OPT_OUT_INSTRUMENTATION` and the opt-out file), and so do the Shopify CLI's analytics (`SHOPIFY_CLI_NO_ANALYTICS`). The README explains how to set `DO_NOT_TRACK` yourself in `settings.local.json`, and what that costs. Added after release without a version bump: run `node update.mjs` to get it (`settings.json` is a per-install copy). Same change in theme kit 1.17.0.
 
 ## 0.4.0 — 2026-11-25
 
