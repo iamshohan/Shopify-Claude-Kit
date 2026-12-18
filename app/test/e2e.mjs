@@ -184,6 +184,9 @@ writeFileSync(outFile, JSON.stringify({ testResults: files.map((file) => ({ name
   const optHome = join(tmp, 'home');
   const opt = appEnv({ APPDATA: optHome, HOME: optHome, USERPROFILE: optHome }, 'optout');
   ok('optout creates the Shopify plugin\'s telemetry opt-out file', opt.code === 0 && existsSync(process.platform === 'win32' ? join(optHome, 'shopify-ai-toolkit', 'opt-out') : join(optHome, '.config', 'shopify-ai-toolkit', 'opt-out')), opt.all);
+  // Claude Code reads DO_NOT_TRACK as "feature flags off" and hides /voice and Remote Control; the Shopify opt-outs don't need it.
+  const kitEnv = JSON.parse(read('.claude/settings.json')).env || {};
+  ok('installed settings opt out of Shopify telemetry without DO_NOT_TRACK', kitEnv.OPT_OUT_INSTRUMENTATION === 'true' && kitEnv.SHOPIFY_CLI_NO_ANALYTICS === '1' && !('DO_NOT_TRACK' in kitEnv), JSON.stringify(kitEnv));
 
   // Jira through the kit's own reader. Every case stops before a request; HOME points away from the dev's ~/.claude/.env.
   const noJira = Object.fromEntries(Object.keys(env).filter((k) => /^JIRA_/.test(k)).map((k) => [k, '']));
