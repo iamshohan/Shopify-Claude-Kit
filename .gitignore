@@ -8,4 +8,5 @@
 node_modules/
 .installs.json
 .update-check*.json
-kit-logs/last-export.json
+# Exported task logs hold client ticket text: never in git while the repo is public
+kit-logs/

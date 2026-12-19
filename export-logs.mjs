@@ -4,9 +4,8 @@
 //   node export-logs.mjs          tasks changed since the last export
 //   node export-logs.mjs --all    every task again
 // Repos come from the installers' list (.installs.json; node update.mjs --scan adds older ones). Text files only:
-// no screenshots, theme pulls or A/B code. Your own exports older than 90 days are deleted. kit-logs/<date>/<person>/ is
-// committed to the kit repo (keep it private: the logs hold ticket text and store details); the script prints the
-// git commands and never pushes by itself.
+// no screenshots, theme pulls or A/B code. Your own exports older than 90 days are deleted. kit-logs/ is git-ignored and
+// stays on this machine: the kit repo is public and the logs hold client ticket text and store details.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -26,7 +25,7 @@ let since = 0;
 if (!process.argv.includes('--all')) try { since = Date.parse(JSON.parse(readFileSync(lastPath, 'utf8')).at) || 0; } catch { /* first export */ }
 const startedAt = new Date();
 const day = startedAt.toISOString().slice(0, 10);
-// kit-logs/ is committed: each person's export goes in their own folder, so two teammates on one day never collide.
+// Each person's export goes in their own folder, so exports passed between teammates never collide.
 const gitName = spawnSync('git', ['config', 'user.name'], { cwd: ROOT, encoding: 'utf8' }).stdout?.trim();
 const person = (gitName || hostname()).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'dev';
 const dest = join(OUT, day, person);
@@ -96,7 +95,7 @@ if (index.length) {
 mkdirSync(OUT, { recursive: true });
 writeFileSync(lastPath, JSON.stringify({ at: startedAt.toISOString() }, null, 2) + '\n');
 console.log(index.length ? `Exported ${index.length} repo${index.length === 1 ? '' : 's'} to kit-logs/${day}/${person}/` : `Nothing changed since the last export (${repos.length} repos checked).`);
-// Committing and pushing stays a step the dev sees: these logs hold ticket text and store details.
-if (index.length || removed) console.log(`To share them, from ${ROOT}:\n  git add kit-logs\n  git commit -m "kit logs: ${person} ${day}"\n  git pull --rebase\n  git push`);
+// Never into git: the kit repo is public, and these logs hold client ticket text and store details.
+if (index.length) console.log(`They stay on this machine (kit-logs/ is git-ignored: the kit repo is public). Share kit-logs/${day}/${person}/ with the maintainer privately, never through git.`);
 if (!repos.length) console.log('No repos listed yet: they join when the kit is installed or updated, or with node update.mjs --scan <folder>.');
 if (removed) console.log(`Removed ${removed} export${removed === 1 ? '' : 's'} older than ${KEEP_DAYS} days.`);
