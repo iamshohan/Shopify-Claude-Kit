@@ -51,7 +51,7 @@ Theme kit counterparts: 1.18.0 gets the follow-up quick lane, blind QA, literal 
 
 ## 0.5.0 — 2026-11-26
 
-**QA that doesn't grade itself, and proposals anchored to the ticket.** In asmc ASM-924, verify passed and then a blind human QA found five bugs. The scenarios had paraphrased the AC ("two most recent" became "2 review cards"), Figma was never opened, a wrong "no slot there" claim reached Gate 1, and a sibling repo's earlier answer went unread.
+**QA that doesn't grade itself, and proposals anchored to the ticket.** In ASM-924, verify passed and then a blind human QA found five bugs. The scenarios had paraphrased the AC ("two most recent" became "2 review cards"), Figma was never opened, a wrong "no slot there" claim reached Gate 1, and a sibling repo's earlier answer went unread.
 
 - **§ Asked:** every acceptance criterion and deciding comment, quoted word for word, plus every Figma frame, each tied to the scenarios that prove it. `app.mjs ticket <ID>` saves the ticket to `.claude/logs/<ID>/ticket.json`. Gate 1 refuses:
   - a quote that isn't in the ticket
@@ -346,4 +346,4 @@ The Shopify App Kit: Claude Code for Shopify apps (admin apps and extension-only
   - It ships what git has.
   - It refuses the theme kit's repos and the kit's own repo, and refuses a downgrade or an older build without `--force`.
   - It removes only kit files inside `.claude/`, and doesn't carry a repo's `disableAllHooks` over.
-- **Trial so far:** read-only on throwaway clones of BOD-DRIP and asmc-cms with the real CLI 4.9.4 (detect, onboard, drift, the guard on their package scripts, `info`, `security`). The TOML reader matches the CLI's own parse on 11 real config files.
+- **Trial so far:** read-only on throwaway clones of two client app repos with the real CLI 4.9.4 (detect, onboard, drift, the guard on their package scripts, `info`, `security`). The TOML reader matches the CLI's own parse on 11 real config files.

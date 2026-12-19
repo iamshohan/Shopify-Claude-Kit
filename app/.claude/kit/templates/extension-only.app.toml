@@ -1,5 +1,5 @@
-# An extension-only app's config: no backend, no scopes, no webhook subscriptions. From the first real run's app
-# (asmc), validated with the CLI. Keep each toml's own client_id, name and handle; copy the rest.
+# An extension-only app's config: no backend, no scopes, no webhook subscriptions. From the first real run's app,
+# validated with the CLI. Keep each toml's own client_id, name and handle; copy the rest.
 # Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
 
 client_id = "<this toml's own client_id>"

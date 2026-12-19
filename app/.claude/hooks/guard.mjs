@@ -809,7 +809,7 @@ function selftest() {
     [{ tool_name: 'mcp__claude-in-chrome__navigate', tool_input: { url: 'https://dev.myshopify.com/checkouts/cn/abc' } }, null],
     [{ tool_name: 'mcp__claude-in-chrome__navigate', tool_input: { url: 'https://admin.shopify.com/store/client-live/settings' } }, 'ask'],
     [{ tool_name: 'mcp__claude-in-chrome__navigate', tool_input: { url: 'https://admin.shopify.com/store/devx' } }, 'ask'],
-    [{ tool_name: 'mcp__claude-in-chrome__tabs_create_mcp', tool_input: { url: 'https://www.asmc.de/' } }, 'ask'],
+    [{ tool_name: 'mcp__claude-in-chrome__tabs_create_mcp', tool_input: { url: 'https://www.client-store.example/' } }, 'ask'],
     [{ tool_name: 'mcp__claude-in-chrome__navigate', tool_input: { url: 'https://shopify.dev/docs/api/checkout-ui-extensions' } }, null],
     [bash('node .claude/kit/shopify.mjs dev-status'), null],
     // Agents and skills pass and are logged by name, so app.mjs review can tell they ran.

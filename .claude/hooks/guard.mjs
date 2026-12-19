@@ -327,7 +327,7 @@ function decideCommand(raw, ctx, depth = 0, cwd = null) {
     }
     // A deny, not a prompt: the Grep tool does the same search without the token, so the agent just switches.
     const { w, i } = program(stripRedirects(seg));
-    // Only where a secret file really is (vetevo's Theme Kit config.yml, a .claude/.env.local) and the search doesn't skip it.
+    // Only where a secret file really is (a repo's Theme Kit config.yml, a .claude/.env.local) and the search doesn't skip it.
     if (searchesSecrets(w, i, ROOT, dir, segs, ctx.secrets())) {
       return { decision: 'deny', reason: 'This recursive search would read a secret file that exists here (a root .env or Theme Kit config.yml, .claude/.env.local, or ~/.claude/.env). Use the Grep tool (it skips git-ignored files), search a theme folder such as sections/, or add --include=<glob>, or --exclude=\'.env*\' --exclude=config.yml --exclude-dir=.claude.' };
     }

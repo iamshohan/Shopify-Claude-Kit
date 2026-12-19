@@ -276,7 +276,7 @@ From VET-33's kit notes.
 
 **Shopify CLI 5 broke push and verify a second way.** CLI 5.0.1 prints theme ids as strings (`"182697394443"`), while the kit's task state, `kit.mjs set` and the guard's seals hold numbers. So push, verify, preview, delete-draft and draft's reuse of an existing draft said "Theme … no longer exists in the store". The kit now converts ids to numbers when it reads them from the CLI, and compares them as strings, so a string id that 1.13.2 already wrote into a task's state matches too. The e2e fake prints string ids now. Against the old code, 23 e2e cases fail.
 - **`cli-check` no longer says a plain ok when the theme login stops it.** It used to file this as a note nobody acted on. Now it gives a `warning` with the login command; a stale session shows up as "Service is not valid for authentication". The exit code stays 0, so an investigation that only queries the Admin API isn't blocked. Until it can read the theme list, every later `cli-check` checks just that one call again instead of reusing its cached ok. `/shopify-implement` and `/shopify-investigate` pass the warning on to the dev.
-- `test/fake-vs-real.mjs` caught the id change from vetevo's first recording the same day 1.13.2 shipped, after the dev hit it.
+- `test/fake-vs-real.mjs` caught the id change from the first real recording the same day 1.13.2 shipped, after the dev hit it.
 
 ## 1.13.2 — 2026-11-20
 
@@ -428,7 +428,7 @@ More from the VSD-327 video run.
 
 ## 1.9.1 — 2026-11-18
 
-Fixes from the first real `/shopify-video` run (VSD-327, vetevo).
+Fixes from the first real `/shopify-video` run (VSD-327).
 
 - **Theme check works with the current Shopify CLI again.** The CLI's JSON output changed shape, and every check since was recorded as "crashed", which `done build` lets through with a warning. Both shapes are read now, each on the right line.
 - **Theme check runs in repos that keep `locales/` out of git.** It runs with an empty folder, removed afterwards, and says translation keys weren't checked.
@@ -710,7 +710,7 @@ The first version presented to the team as ready for use: `/shopify-implement`, 
 ## 0.4.0 — 2026-10-23
 
 - **Plans open with what needs your attention.** Most of a plan is new code that only the feature uses. What the dev has to weigh at Gate 2 is where the change can affect what already exists, so At a glance now starts with **Needs your attention**: at most 6 points, most impact first, each saying what's touched, what could go wrong and how the plan contains it. It covers store writes, merchant-owned JSON, shared code, changed behaviour and apps. It replaces the "Store writes" and "Risks to know" lines. The file table follows, with those files first.
-- **`kit.mjs reach <KEY>`** lists the files in plan.md § Files that reach beyond the feature: merchant-owned JSON, the layout, theme settings, and snippets, sections and assets used elsewhere, each with how far it reaches. `done plan` refuses until each one, and any store write, is named in Needs your attention. On cherries it flags `snippets/icon.liquid` ("rendered from 62 files"), the file CHE-802's draft left stale.
+- **`kit.mjs reach <KEY>`** lists the files in plan.md § Files that reach beyond the feature: merchant-owned JSON, the layout, theme settings, and snippets, sections and assets used elsewhere, each with how far it reaches. `done plan` refuses until each one, and any store write, is named in Needs your attention. On a real store it flags `snippets/icon.liquid` ("rendered from 62 files"), the file CHE-802's draft left stale.
 
 - **Test runs.** `/implement <KEY> --test` (`kit.mjs start <KEY> --test`) runs every stage on a real ticket without touching the real work.
   - The branch and the draft theme are named `<KEY>-kit-test`.
@@ -784,7 +784,7 @@ From the first real ticket (CHE-802) and a developer-experience review of its lo
 - `cli-check` validates every kit query, not only definitions, and reports deprecated fields.
 - Draft themes are named after the key alone (`ABC-123`), not `kit/<KEY>/<git user>`, which collided when devs share a git name. An existing unpublished theme with that name is adopted but treated as not made by the kit, so the kit never offers to delete it on its own. Old `kit/<KEY>/…` drafts still work.
 - The build stage creates the task branch with `--no-track`, so it doesn't track the base branch.
-- Fixes from the first store rehearsal (cherries, CLI 4.9.4):
+- Fixes from the first store rehearsal (CLI 4.9.4):
   - `preview` failed on Windows: `theme preview --overrides` drops a path's backslashes, so the wrapper now passes every path with forward slashes.
   - `theme preview --json` prints its result to stderr, wrapped in a diagnostic event; the wrapper reads it from there.
   - CLI errors hid behind the `<claude-code-hint>` tag that Claude Code hides. The wrapper now drops that tag, and falls back to the exit code and raw output when there's no structured error.

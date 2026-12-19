@@ -131,7 +131,7 @@ function added(cfg, id, st, heading) {
 const filled = (cfg, id, st, heading) => added(cfg, id, st, heading).length > 0;
 
 // ── What was asked ──
-// asmc ASM-924: scenarios paraphrased the AC ("two most recent" became "2 review cards"), Figma was never opened, and
+// ASM-924: scenarios paraphrased the AC ("two most recent" became "2 review cards"), Figma was never opened, and
 // verify graded the agent's own scenarios. § Asked quotes the ticket and the frames, each tied to the scenarios that prove it.
 
 /** Changes started before 0.5.0 (schemaVersion 2) predate § Asked, the outside review and the extra QA rows. */
@@ -172,7 +172,7 @@ const isFigmaRow = (a) => /^[*_\s]*figma\b/i.test(a.asked);
 
 /**
  * § Not proven yet: what the design relies on that the docs don't promise (a workaround seen working elsewhere, an
- * undocumented behaviour), each with its fallback and the scenario that proves it. asmc ASM-924 shipped data-URI icons
+ * undocumented behaviour), each with its fallback and the scenario that proves it. ASM-924 shipped data-URI icons
  * against the s-image docs with the risk buried in § Design.
  */
 export function notProvenFrom(md) {
@@ -448,7 +448,7 @@ function openQa(cfg, st, rows) {
 }
 
 /**
- * The QA a change owes beyond its own scenarios (asmc ASM-924: verify passed, then a blind human QA found 5 bugs). A UI
+ * The QA a change owes beyond its own scenarios (ASM-924: verify passed, then a blind human QA found 5 bugs). A UI
  * change: a blind QA run by someone who never read the proposal. Each Figma frame in § Asked: a row measured against it.
  * An A/B change: the real journey for each arm and control. A change that fetches data: the data checked against its source.
  */
@@ -538,7 +538,7 @@ function proposeProblems(cfg, id, st) {
     ...scenarioProblems(rows),
     !attention.length && 'fill proposal.md § Needs your attention (or "none: …" with the reason)',
     // What the agent decided without asking is reviewed at Gate 1 (it asks only the dev's real calls). A proposal started
-    // before the section existed has no heading: a kit update mustn't fail a change already approved (asmc first run).
+    // before the section existed has no heading: a kit update mustn't fail a change already approved (the first app run).
     md.split(/\r?\n/).some((l) => l.trim() === '## Decided for you') && !filled(cfg, id, st, '## Decided for you')
       && 'fill proposal.md § Decided for you: one line per decision you took without asking (what, and why), or "none"',
     attention.length && saysNone(attention) && flagged.length && warn(`proposal.md § Needs your attention can't be "none": list what each of these declared surfaces means for the merchant: ${flagged.map((d) => `${d.op} ${d.key} (${attentionFor(d)})`).join(' · ')}`),
@@ -564,7 +564,7 @@ function proposeProblems(cfg, id, st) {
 
 /** A digest of what the outside reviewer read: the proposal without its task ticks and client comment. */
 const reviewedText = (md) => sha(md.replace(/^- \[x\]/gim, '- [ ]').replace(/## Client comment[\s\S]*$/, ''));
-// A claim that something can't be done decides the design; asmc ASM-924 approved one read from an outdated guide list.
+// A claim that something can't be done decides the design; ASM-924 approved one read from an outdated guide list.
 const IMPOSSIBLE = /\b(not possible|isn'?t possible|impossible|not supported|unsupported|isn'?t supported|platform limit|not reachable|isn'?t reachable|no (?:slot|target|way|api)\b|can'?t (?:be )?(?:placed|rendered|shown|styled|coloured|colored|reached|tracked|used)|cannot (?:be )?(?:placed|rendered|shown|styled|reached|tracked|used)|doesn'?t (?:let|allow|support))/i;
 // A waiver's "the platform can't": not "can't be measured here", which is what a waiver is for.
 export const LIMIT_CLAIM = /\b(not possible|impossible|not supported|unsupported|limit(?:s|ation|ations)?|can'?t (?:be )?(?:done|built|styled|set|expressed|matched|achieved|changed|rendered|coloured|colored|placed)|cannot (?:be )?(?:done|built|styled|set|expressed|matched|achieved|changed|rendered|coloured|colored|placed)|doesn'?t (?:support|allow|let))\b/i;
@@ -658,7 +658,7 @@ export function securityVerdict(findings, baseline, changed) {
   const norm = (p) => String(p || '').replaceAll('\\', '/').replace(/^\.\//, '').toLowerCase();
   const isKnown = (f) => known.has(f.fingerprint) || (!baseline && !changed.includes(norm(f.file)));
   const fresh = findings.filter((f) => !isKnown(f));
-  // Repo hygiene, not the change's code: asmc ASM-924 failed verify because its first package.json had no Dependabot.
+  // Repo hygiene, not the change's code: ASM-924 failed verify because its first package.json had no Dependabot.
   const blocking = fresh.filter((f) => !LOW_SEVERITY.has(f.severity) && !REPO_HYGIENE.test(f.check) && (baseline || f.severity !== 'medium'));
   return { known: findings.filter(isKnown), fresh, blocking, verdict: blocking.length ? 'FAIL' : findings.length ? 'WARN' : 'PASS' };
 }
@@ -867,7 +867,7 @@ function runVerify(cfg, id, st, { skipTests }) {
   // APP_KIT_TODAY: the e2e's fixed date, so its fixtures' versions don't age into failures.
   const old = staleApiVersions(itemsNow, exts.map((e) => e.handle), process.env.APP_KIT_TODAY ? new Date(process.env.APP_KIT_TODAY) : new Date());
   if (old.length) add('API versions', 'WARN', `${old.map((o) => `${o.key} = ${o.version}${o.touched ? ' (this change touches it)' : ''}`).join(', ')}: over 12 months old. Shopify retires API versions after about a year; check the deploy accepts it, or bump it in a maintain change`);
-  // Debug code that reached a client's checkout (asmc ASM-924: QA probes went out with a deploy). Code files only.
+  // Debug code that reached a client's checkout (ASM-924: QA probes went out with a deploy). Code files only.
   const leftovers = addedLines(a.base).filter(({ file, line }) => isAppCode(file) && /\.(m?[jt]sx?|liquid|rs)$/.test(file) && !/(^|\/)(tests?|__tests__|fixtures)\/|\.test\./.test(file) && isLeftover(line));
   if (leftovers.length) add('debug leftovers', 'FAIL', leftovers.slice(0, 5).map(({ file, line }) => `${file}: ${line.trim().slice(0, 80)}`).join(' · '));
   {
@@ -912,7 +912,7 @@ function runVerify(cfg, id, st, { skipTests }) {
  */
 export function deploySteps({ keys, ext, server, serverGone = false, configs, appConfig }) {
   const has = (re) => keys.some((k) => re.test(k));
-  // A change that removes the backend (asmc first run) has nothing to migrate or host: the old ones are retired instead.
+  // A change that removes the backend (the first app run) has nothing to migrate or host: the old ones are retired instead.
   const dbKeys = keys.filter((k) => /^[+~-] (model|enum|db|view|type):/.test(k));
   const dbGone = serverGone || (dbKeys.length > 0 && dbKeys.every((k) => k.startsWith('- ')));
   const prodConfigs = configs.filter((c) => c !== appConfig);
@@ -928,7 +928,7 @@ export function deploySteps({ keys, ext, server, serverGone = false, configs, ap
   const pos = targets(/^pos\./);
   const configNote = configs.length > 1 ? ` This repo has ${configs.join(', ')}; the kit works on ${appConfig}, the dev app.` : ` This repo has only ${configs[0] || appConfig}, which the kit uses for the dev app: check which app it is linked to before deploying.`;
   return [
-    // Deploy uploads the working tree: uncommitted experiments and QA probes went to every store in asmc ASM-924.
+    // Deploy uploads the working tree: uncommitted experiments and QA probes went to every store in ASM-924.
     'On the merged base branch, run node .claude/kit/app.mjs predeploy: a clean tree, up to date and pushed (a deploy from a tree without a teammate\'s merge rolls it back), no QA or debug code. It prints the deploy command.',
     // The kit only validates the dev app's config; the production one is first checked here, by the dev.
     prodConfigs.length > 0 && `Validate the production config before deploying: shopify app config validate --config ${prodConfigs.join(' (and --config ')}${prodConfigs.length > 1 ? ')' : ''}. The kit validated only ${appConfig}.`,
@@ -969,7 +969,7 @@ function stepsFor(cfg, st) {
     targets: Object.keys(items).filter((k) => k.startsWith(`target:${h}/`)).map((k) => k.slice(`target:${h}/`.length)),
   }]));
   const configs = readdirSync(ROOT).filter((f) => /^shopify\.app(\.[\w-]+)?\.toml$/.test(f));
-  // The kind setup recorded can go stale: a change that removes the backend leaves kind admin behind (asmc first run).
+  // The kind setup recorded can go stale: a change that removes the backend leaves kind admin behind (the first app run).
   const removedServer = git(['diff', '--name-only', '--diff-filter=D', `${effectiveBase(st, cfg)}...HEAD`, '--', 'app/routes', 'prisma', 'shopify.web.toml'], { allowFail: true });
   const serverGone = cfg.kind === 'admin' && appKindNow() !== 'admin' && Boolean(removedServer);
   // What the repo is now decides, not the kind setup recorded: an app with no server has nothing to host.
@@ -977,7 +977,7 @@ function stepsFor(cfg, st) {
   return deploySteps({ keys, ext, server, serverGone, configs, appConfig: cfg.appConfig });
 }
 
-/** Markdown lines as bullets: a wrapped line joins the bullet above it instead of becoming one (asmc ASM-924's PR text). */
+/** Markdown lines as bullets: a wrapped line joins the bullet above it instead of becoming one (ASM-924's PR text). */
 export function asBullets(lines) {
   const out = [];
   for (const l of lines) {
@@ -1202,7 +1202,7 @@ function followUpBranch(cfg, id) {
 }
 
 /**
- * owner/repo on GitHub, from origin: https or git@github.com, and an SSH alias such as drip-dev:Org/repo (the asmc
+ * owner/repo on GitHub, from origin: https or git@github.com, and an SSH alias such as drip-dev:Org/repo (a real
  * remote), which the team only uses for GitHub. null for anything else.
  */
 function githubRepo() {
@@ -1523,7 +1523,7 @@ function selftest() {
   eq('A/B gate: the key and the values, not file names or event names', abGateOf('## Gate\n\n- Key: cart attribute `_asm-924`. Values: `1` → B, `2` → C.\n- Code: `abtest/ASM-924/variation-1.js`, `control.js`; trigger `cart:item-added`, `/cart/update.js`.\n'),
     { key: '_asm-924', values: ['1', '2'] });
   eq('checklist: the production config is validated by the dev first', /Validate the production config.*--config shopify\.app\.prod\.toml/.test(steps([])), true);
-  // asmc first run: a change that removed the backend got "migrate the database" and "deploy the app server".
+  // the first app run: a change that removed the backend got "migrate the database" and "deploy the app server".
   const gone = deploySteps({ keys: ['- model:Session'], ext: {}, server: false, serverGone: true, configs: ['shopify.app.toml'], appConfig: 'shopify.app.toml' }).filter(Boolean).join('\n');
   eq('checklist: a removed backend retires hosting and the database instead of migrating and deploying them',
     [/Migrate the production database|Deploy the app server/.test(gone), /retire.*hosting.*database/.test(gone), /Migrate the production database/.test(steps(['+ model:GiftRule']))], [false, true, true]);
@@ -1653,7 +1653,7 @@ function selftest() {
     .map((r) => LIMIT_CLAIM.test(r)), [true, true, false, false]);
   eq('the live check lists waived rows, § You must still do, then earlier changes\' rows, numbered L1…', liveRows({ waived: [{ id: 'S1', criterion: 'gap', expected: '14px' }], mustDo: ['- On a phone: the line wraps'], earlier: [{ change: 'A-1', row: 'L2', criterion: 'no note', expected: 'absent' }] })
     .map((r) => `${r.id} ${r.source}: ${r.criterion}`), ['L1 waived S1: gap', 'L2 you must still do: On a phone: the line wraps', 'L3 rollback check: A-1 L2: no note']);
-  eq('§ You must still do: "none" is nothing', [mustStillDo('## You must still do\n\nnone\n'), mustStillDo('## You must still do\n\n- On asmc.de: the block\n')], [[], ['- On asmc.de: the block']]);
+  eq('§ You must still do: "none" is nothing', [mustStillDo('## You must still do\n\nnone\n'), mustStillDo('## You must still do\n\n- On the live store: the block\n')], [[], ['- On the live store: the block']]);
   eq('a blind QA run the dev skipped owes nothing more', owe({ reviews: { blind: { waived: true } } }).length, 0);
   eq('a ticket read with --also gives no AC or frames to cover', [acLines([{ also: true, description: '### AC\n- Show the delivery wish line in checkout', fields: {} }]),
     askedProblems(askedMd(['| 1 | "two most recent" | S1 |']), [scen('S1')], [{ summary: 'two most recent', description: '', fields: {}, comments: [], figmaLinks: [] }, { also: true, summary: 'x', description: '', fields: {}, comments: [], figmaLinks: ['https://figma.com/design/k/x?node-id=5-6'] }], 'X')], [[], []]);
@@ -1708,7 +1708,7 @@ switch (verb) {
     const existing = readChange(cfg, id, { required: false });
     if (existing && existing.stage !== 'abandoned') { print(summaryLines(cfg, id, existing)); break; }
     // Every change measures its surfaces against the base. Before the onboarding is merged, the change stacks on the
-    // onboarding branch and measures against it (asmc first run: measured against main, 7 removals showed as missing).
+    // onboarding branch and measures against it (the first app run: measured against main, 7 removals showed as missing).
     const onBase = run('git', ['cat-file', '-e', `origin/${cfg.baseBranch}:${specPaths(cfg).surfaces}`]).code === 0;
     const onOnboard = !onBase && run('git', ['cat-file', '-e', `origin/${ONBOARD_BRANCH}:${specPaths(cfg).surfaces}`]).code === 0;
     if (!onBase && !onOnboard && !flags.test) {
@@ -1883,7 +1883,7 @@ switch (verb) {
     if (!STAGE_OF[kind] || typeof flags.found !== 'string' || !flags.found.trim()) fail('Usage: review <ID> code|security|outside|blind|handoff --found "<what the review found and what was done about it>"');
     const st = atStage(id, ...STAGE_OF[kind]);
     const found = flags.found.trim().replace(/\r?\n/g, ' ');
-    // asmc ASM-924 recorded "reviewed inline" and a security review "carried over" from an earlier commit: neither ran
+    // ASM-924 recorded "reviewed inline" and a security review "carried over" from an earlier commit: neither ran
     // the review on this code.
     if (/\b(reviewed inline|inline review|carried over from|from (an |the )?earlier review|already reviewed|same as before|not re-?run)\b/i.test(found)) fail(`--found says the review didn't run on this code ("${found.slice(0, 80)}"). Run ${kind === 'code' ? '/code-review' : kind === 'security' ? '/security-review' : `the ${kind === 'blind' ? 'blind-qa' : 'outcome-checker'} agent`} now and record what it found.`);
     if (['code', 'security', 'blind'].includes(kind)) {
@@ -2127,7 +2127,7 @@ switch (verb) {
 
   case 'predeploy': {
     // Read-only, for the dev before shopify app deploy: deploy uploads the working tree, not the commit, so uncommitted
-    // experiments and QA probes reach every store (asmc ASM-924's probes went out this way).
+    // experiments and QA probes reach every store (ASM-924's probes went out this way).
     const dirty = run('git', ['status', '--porcelain', '--untracked-files=all']).stdout.split(/\r?\n/).filter(Boolean).map((l) => l.slice(3)).filter((p) => isAppCode(p.replace(/^"|"$/g, '')));
     const branch = currentBranch();
     const items = readItems(treeReader(ROOT), { configName: cfg.appConfig }).items;
@@ -2189,7 +2189,7 @@ switch (verb) {
     const words = rest.map((w) => w.toLowerCase()).filter((w) => w.length > 2);
     if (!words.length) fail('Usage: precedent <ID> <words…>: the target (purchase.checkout.block.render), the component (s-image), the API or the feature (trust list)');
     // Archived changes here and in the sibling app repos (the folder that holds this one): the team's earlier answers to
-    // the same placement, asset or API question (asmc ASM-924 missed seeberger-cms SEE-402's).
+    // the same placement, asset or API question (ASM-924 missed a sibling repo's earlier answer).
     const parent = dirname(ROOT);
     const ls = (d, opts) => { try { return readdirSync(d, opts); } catch { return []; } };
     const repos = [ROOT, ...ls(parent, { withFileTypes: true }).filter((e) => e.isDirectory() && join(parent, e.name) !== ROOT).map((e) => join(parent, e.name))];
@@ -2205,7 +2205,7 @@ switch (verb) {
         hits.push({ change: `${repo === ROOT ? '(this repo)' : repo.split(/[\\/]/).pop()}/appspec/archive/${dir}`, matched, lines });
       }
       // The code itself: most sibling apps were built before the kit, so their answer (a target, a default_placement, a
-      // component) lives only in an extension's toml and source (seeberger-cms's trust list had no archive).
+      // component) lives only in an extension's toml and source (a sibling repo's trust list had no archive).
       if (repo === ROOT) continue;
       for (const top of ls(repo, { withFileTypes: true }).filter((e) => e.isDirectory() && !/^(node_modules|\.|appspec$|app$|prisma$|public$|build$)/.test(e.name))) {
         for (const ext of ls(join(repo, top.name), { withFileTypes: true }).filter((e) => e.isDirectory() && existsSync(join(repo, top.name, e.name, 'shopify.extension.toml')))) {

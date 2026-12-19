@@ -215,7 +215,7 @@ function build(cfg) {
     if (!existsSync(file)) { bundles.push({ extension: e.handle, verdict: 'MISSING', note: `no ${e.dir}/dist/${e.handle}.js after the build` }); continue; }
     const raw = statSync(file).size;
     const gz = gzipSync(readFileSync(file)).length;
-    // Shopify counts the compressed size (optimize-bundle-size docs; the CLI's own log prints both): asmc's 59 KB raw
+    // Shopify counts the compressed size (optimize-bundle-size docs; the CLI's own log prints both): one app's 59 KB raw
     // bundle was 22 KB compressed, so a raw-size warning was noise.
     bundles.push({ extension: e.handle, rawBytes: raw, gzipBytes: gz, limitBytes: BUNDLE_LIMIT, verdict: gz > BUNDLE_LIMIT ? 'FAIL' : 'PASS' });
   }
@@ -403,7 +403,7 @@ switch (verb) {
   }
   case 'validate': {
     if (flags.all) {
-      // The production config is deployed by the dev; a broken one would only show at their deploy (asmc first run).
+      // The production config is deployed by the dev; a broken one would only show at their deploy (the first app run).
       const configs = readdirSync(ROOT).filter((f) => /^shopify\.app(\.[\w-]+)?\.toml$/.test(f));
       const results = configs.map((c) => { const r = cli(['app', 'config', 'validate', '--json'], cfg, { config: c }); return { config: c, valid: Boolean(r.data?.valid), ...(r.data?.valid ? {} : { error: (r.data ? JSON.stringify(r.data) : cliError(r)).slice(0, 400) }) }; });
       print({ valid: results.every((x) => x.valid), results });
