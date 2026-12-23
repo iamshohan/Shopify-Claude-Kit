@@ -4,11 +4,12 @@
 
 **QA through the transition, and proof before blame.** These are counterparts of app kit 0.7.0. The app kit's ASP-2069 passed QA twice while removing a product broke checkout: it judged the end state, filed a conflicting message as a note, and named the wrong cause twice.
 
-- **`shopify-qa` and `blind-qa`:** a click that waits or navigates is measured right after the click, during the wait and after it settles, with the URL before and after. A flashing error or a redirect is the result. Anything unexpected on the way is a FAIL naming its owner, never a PASS with a note.
+- **`shopify-qa` and `blind-qa`:** a click that waits or navigates is measured right after the click, during the wait and after it settles, with the URL before and after. A flashing error or a redirect is the result. Anything unexpected in the flow the change touches is a FAIL naming its owner, never a PASS with a note. What also happens on the live theme is noted in the row, not failed.
 - **Shared run rules (both kits):**
   - "It's not ours" needs proof: switch the suspect off, the deployed code, or the network log. Otherwise say "cause unproven".
   - Kit terms get a plain explanation the first time they reach the dev.
-- **`shopify-build`:** at most three review rounds. After two, the dev chooses between known limits in plan.md § Not proven yet and one more round. A re-review checks the fixes against the earlier findings.
+- **`shopify-build`:** at most three review rounds. After two, the dev chooses between one more round and accepting the rest as known limits in the build report. A re-review checks the fixes against the earlier findings.
+- **Gate questions in plain text** (Gate 2, an investigation's conclude, `kit-runs.md`), not AskUserQuestion: a session restart loses the dialog and the answer. Gate 1 already did this.
 
 ## 1.18.0 — 2026-12-19
 

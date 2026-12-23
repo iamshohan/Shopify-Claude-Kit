@@ -30,7 +30,7 @@ Do not change a criterion after you start measuring; add new ones at the end, ma
 - **Clicks:** `__aq.links('<block text>')` for href and target; click to confirm a new tab opens where the ticket says.
 - **Design:** at each frame's width, `__aq.compare(<that frame's object from design-checks.json>)` (paste the object): PASS/FAIL/MISSING per element and gap. Then a screenshot per frame width for what it can't read (assets, icon colours). A colour or size judged from a screenshot is "approx." unless `__aq.box` or `compare` read it.
 - **Actions that wait or navigate** (remove, apply, submit, a step change): measure through the transition, as the shopper sees it: right after the click, during the wait, after it settles, and the URL before and after. A flashing error, a redirect or a market or language switch is the result, even when the end state looks right.
-- **Anything unexpected on the way** (another message about the same thing, an error, a redirect): a FAIL row "(found while measuring)", never a PASS with a note. Don't guess whose it is.
+- **Anything unexpected in the flow you're checking** (another message about the same thing, an error shown to the buyer, a redirect): a FAIL row "(found while measuring)", never a PASS with a note. Don't guess whose it is; if it also shows with the change switched off (control), say so in the row.
 - Never change store data, never click Save or Publish in an admin, never enter credentials. Something you can't reach: BLOCKED, with what's missing.
 
 ## 3. Report

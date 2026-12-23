@@ -24,15 +24,15 @@ languages, the A/B tool, and the apps already in checkout. Then how the dev stor
 
 ## The client's checkout inventory
 
-<!-- ASP-2069 passed QA twice on the dev store; on the client's checkout a gift app, a Germany-only checkout layout, the
-client's own checkout rule and a region redirect broke it. List what's there, with where you read it; "unknown" until
-checked, "none" when checked and empty. Setup fills it; feasibility and propose re-check the lines a ticket touches.
+<!-- What the client's checkout has that the dev store doesn't: it can break a change that passed QA on the dev store.
+List what's there, with where you read it; "unknown" until checked, "none" when checked and empty. Setup fills it;
+feasibility and propose re-check the lines a ticket touches. Never passwords or tokens here: this file is committed.
 - Checkout rules and validations (Settings → Checkout → Checkout rules), with what each one checks:
 - Checkout layouts per market (the checkout editor's market picker), and which blocks each one has:
 - Apps that add or change cart lines (gift, bundle, upsell, subscription apps):
 - Redirects by region or language (headless storefront, a market redirect app), and what an emptied checkout does:
 - Existing client features that do the same job as a new change (messages, blocks, validations):
-- The staging store (URL, how to get in, whether this app is installed there), or "none: the live store":
+- The staging store (URL, whether this app is installed there, who gives access), or "none: the live store":
 -->
 
 

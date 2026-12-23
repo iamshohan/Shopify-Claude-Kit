@@ -51,8 +51,8 @@ Never write "QA passed" while any row is FAIL, NOT TESTED or BLOCKED.
 | a style that isn't applying | `__qa.why(sel, prop)` |
 | layout at a width | `__qa.overflow()`, then the checks above |
 | a click or toggle | `__qa.snap()` → act → `__qa.diff()` |
-| a click that waits or navigates (add to cart, remove, submit, a filter) | through the transition, as the shopper sees it: right after the click, during the wait and after it settles (screenshots or `__qa` reads), and the URL before and after. A flashing error, a redirect or a market or language switch is the result, even when the end state looks right (the app kit's ASP-2069 passed a remove that showed an error and left checkout) |
-| something unexpected on the way (another message about the same thing, an error, a redirect) | a FAIL naming who owns it, never a PASS with a note. Ownership is shown, not guessed: switch it off, or find it in the theme or in an app's script |
+| a click that waits or navigates (add to cart, remove, submit, a filter) | through the transition, as the shopper sees it: right after the click, during the wait and after it settles (screenshots or `__qa` reads), and the URL before and after. A flashing error, a redirect or a market or language switch is the result, even when the end state looks right |
+| something unexpected in the flow the change touches (another message about the same thing, an error shown to the shopper, a redirect) | a FAIL naming who owns it, never a PASS with a note. If it also happens on the live theme, it was already there: note it in the row, not a FAIL. Ownership is shown, not guessed (the run rules) |
 | an animation | `await __qa.motion(sel, 600)` |
 | JS errors | `__qa.errors()` |
 | the How column | `__qa.report()` (copy the call verbatim) |
@@ -126,7 +126,7 @@ Ask instead of fixing when:
    - § You must still do, as written
    - "Since the plan was approved" from `kit.mjs status <KEY>` (files the plan didn't name, plan changes), or "none"
    - anything the dev should decide about, at most three lines
-2. AskUserQuestion: "QA result for <KEY>" (a follow-up: one question, "Fixed and checked on the preview: OK to hand off?"). Options: **Accept, I'll do the N checks** (or **Accept** when nothing is open), **Fix the failures** (only with a FAIL left), and **I'll test more first**. A FAIL left open is accepted only by naming it as "#n" in the answer. When "not proven yet" rows didn't pass, replace the first option with **Use the fallback for #…** and **Accept #… untested** (the dev's risk, named), naming every such criterion that isn't PASS (each Not proven yet row's "QA #" column) in both labels.
+2. Ask in plain text, ending your message with the options and then waiting (an AskUserQuestion dialog is lost when the session restarts): "QA result for <KEY>" (a follow-up: one question, "Fixed and checked on the preview: OK to hand off?"). Options: **Accept, I'll do the N checks** (or **Accept** when nothing is open), **Fix the failures** (only with a FAIL left), and **I'll test more first**. A FAIL left open is accepted only by naming it as "#n" in the answer. When "not proven yet" rows didn't pass, replace the first option with **Use the fallback for #…** and **Accept #… untested** (the dev's risk, named), naming every such criterion that isn't PASS (each Not proven yet row's "QA #" column) in both labels.
 3. Then:
    - **Accept** (or **Accept #… untested**) → `kit.mjs done <KEY> accept --answer "<their words>"`.
    - **Use the fallback for #…** → `kit.mjs back <KEY> build --reason "fallback for #…"`, record it under plan.md § Amendments, and continue as for fixes.

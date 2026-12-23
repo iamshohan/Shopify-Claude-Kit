@@ -15,7 +15,7 @@ The rules every run of either kit shares (the client or CRO, project notes, writ
   - the ticket and the A/B test, or two tickets, contradict each other, or the code can't settle it;
   - it can't be undone cheaply later.
   A question whose recommended option you'd have taken anyway, with nothing in this list behind it, is a decision: take it and report it.
-- **Gates are the dev's decisions.** Gate 1 hands the plan over and waits for the dev's reply (shopify-plan); the others ask with AskUserQuestion. Wait for the answer, and record their words. Never infer an answer. Silence is not approval.
+- **Gates are the dev's decisions.** Each gate ends your message with the question in plain text and waits for the dev's reply (an AskUserQuestion dialog is lost when the session restarts). Record their words. Never infer an answer. Silence is not approval.
 - **You write the task documents** in `.claude/logs/<KEY>/`.
 - **Long verbs take minutes:** `shopify.mjs draft`, `push`, `verify` and `check`, and `compare.mjs`. The kit's settings give Bash enough time; wait for them.
 - **Admin steps you can offer to do in the dev's Chrome.** When a step is the dev's (the kit has no verb for it) but you could click it in the admin with Claude in Chrome, add one line after the steps: "I can do this in your Chrome if you want." Do it only after a yes, or without asking when `chromeWithoutAsking` in shopify-kit.json lists the step (`kit.mjs status` says so): then say in one line that you're doing it. Either way, check the result with the kit's read-only verb and say what you changed. The guard doesn't see Chrome clicks, so only these qualify:

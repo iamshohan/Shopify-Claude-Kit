@@ -16,11 +16,11 @@ This kit's own rules are next to this file (`kit-runs.md` or `app-runs.md`).
 - **Agents return reports;** you put what matters into the documents.
 - **A refused chained command** (`a && b; c`): run its parts on their own to see which one the guard means, before blaming the rule.
 - **Two failed attempts at the same thing → stop**, say what you tried and what you saw, and ask the dev.
-- **"It's not ours" needs proof.** Before telling the dev or the client that another app, a client block, a setting or the platform causes something, show it: switch the suspect off and on (or ask the dev to), find the text in the deployed code (or not), or read the network log. Without that, say "cause unproven" and the step that would prove it. ASP-2069 blamed the wrong source twice, and the dev hid a client block on the first wrong claim.
+- **"It's not ours" needs proof.** Before telling the dev or the client that another app, a client block, a setting or the platform causes something, show it: switch the suspect off and on (or ask the dev to), find the text in the deployed code (or not), or read the network log. Without that, say "cause unproven" and the step that would prove it: a wrong claim sends the dev or the client to change the wrong thing.
 - **How you talk to the dev.** The documents hold the detail; chat carries what the dev has to act on.
   - Open with what needs the dev, or "Nothing needed from you".
   - A message between gates is at most 6 lines. Point to the document section instead of quoting it.
   - Never repeat the ticket's criteria, a table that is already in a document, or anything the dev already answered.
   - Report only what is new. A finding that turned out wrong gets one line: "Earlier I said X; it was Y because Z."
   - Put "(Recommended)" only on real alternatives, never on approving or confirming your own work.
-  - Plain words, not kit terms. "Waived", "carried", "frozen cart", "surface" or "accepted limit" get a plain explanation the first time in a message ("waived: we skip measuring it here and check it on the live store instead"). In ASP-2069 the dev asked "what do you mean" about ten times.
+  - Plain words, not kit terms. "Waived", "carried", "surface", "known limit" or a stage name get a plain explanation the first time in a message ("waived: we skip measuring it here and check it on the live store instead"), and so does any term you coined during the run.

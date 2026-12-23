@@ -31,7 +31,7 @@ user-invocable: false
       - CSS scoped to the feature prefix; no `!important` unless the neighbouring code uses it.
       - No edits to minified vendor files; merchant JSON only where the plan says so; nothing unrelated changed.
       - Comments short and only the why; no task history, ticket keys, AC or Q numbers.
-   3. Send real problems back to `theme-builder` in `mode: fix`. A re-review checks the fixes against the earlier findings, not a fresh hunt over the whole diff. After two rounds with problems left, show them to the dev and let them choose: record the rest as known limits in plan.md § Not proven yet and go on to QA, or one more round. Never more than three rounds (the app kit's ASP-2069 ran five).
+   3. Send real problems back to `theme-builder` in `mode: fix`. A re-review checks the fixes against the earlier findings, not a fresh hunt over the whole diff. After two rounds with problems left, show them to the dev and let them choose: accept the rest as known limits (in the build report, which Gate 2 shows), or one more round. Never more than three rounds: a review that keeps finding new edge cases means the logic needs a decision, not another round.
 5. **Commit** on the task branch with the "Stage with:" line from status (it lists only the theme folders this repo has) and the repo's pattern, e.g. `git commit -m "abc-123__dev: add USP row block"`. Never push here.
 
 A theme check that crashed is recorded and doesn't block: say so in the report. `done build` lists the shared files the branch changes, files `plan.md` § Files doesn't name, and plan changes since approval; if one reaches beyond the feature, tell the dev now.

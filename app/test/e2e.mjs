@@ -369,11 +369,13 @@ writeFileSync(outFile, JSON.stringify({ testResults: files.map((file) => ({ name
   rmSync(join(repo, 'extensions/gift/src/wip.js'));
   commit('drop the extra scope');
   ok('review needs what the review found', app('review', ID, 'code').code !== 0);
-  // ASP-2069: app dev rewrote the app config's dev URLs and the review couldn't be recorded.
-  write('shopify.app.toml', `${read('shopify.app.toml')}application_url = "https://dev-tunnel.example"\n`);
-  const tomlDirty = review(ID, 'code', 'no findings in the Function');
-  git('checkout', '--', 'shopify.app.toml');
-  ok('review records the code review, with the app config rewritten by the CLI and uncommitted', tomlDirty.code === 0 && json(app('status', ID, '--json')).reviews?.code?.found === 'no findings in the Function', tomlDirty.all);
+  // ASP-2069: the Shopify CLI rewrote the app config and the agent proposed a stash. The refusal says what to do.
+  const tomlClean = read('shopify.app.toml');
+  write('shopify.app.toml', tomlClean.replace('embedded = true', 'embedded = true\napplication_url = "https://dev-tunnel.example"'));
+  const tomlDirty = review(ID, 'code', 'no findings');
+  ok('only the app config uncommitted: review says to commit the CLI\'s rewrite on its own, never stash', /Commit it on its own.*Never stash/.test(tomlDirty.err), tomlDirty.all);
+  write('shopify.app.toml', tomlClean);
+  ok('review records the code review', review(ID, 'code', 'no findings in the Function').code === 0 && json(app('status', ID, '--json')).reviews?.code?.found === 'no findings in the Function');
   ok('no verification.md: change.json and the gate output hold the record', !existsSync(join(repo, C(ID, 'verification.md'))) && !existsSync(join(repo, C(ID, 'tasks.md'))));
   const b2 = app('done', ID, 'build');
   ok('done build passes when the surfaces match and the review is recorded', b2.code === 0, b2.all);
@@ -460,7 +462,7 @@ writeFileSync(outFile, JSON.stringify({ testResults: files.map((file) => ({ name
   ok('the handoff says deploy releases at once, how to hold it back, and which config', /releases it to every installed store at once/.test(handoffText) && /--no-release/.test(handoffText) && /--config/.test(handoffText), handoffText);
   ok('the handoff doesn\'t ask to place a block for a Function-only change', !/Place the block/.test(handoffText), handoffText);
   ok('the handoff skips the app server when only an extension and the app config changed', !/hosting/.test(handoffText), handoffText);
-  ok('the handoff ends with the live check and § You must still do', /### After the deploy: acceptance on the client's checkout \(the live check\)\n- \[ \] Ask Claude to check it live: node \.claude\/kit\/app\.mjs live GIFT-1/.test(handoffText) && /- \[ \] On the client's checkout at 360px/.test(handoffText), handoffText);
+  ok('the handoff ends with the live check and § You must still do', /### After the deploy: acceptance on the client's store \(the live check\)\n- \[ \] Ask Claude to check it live: node \.claude\/kit\/app\.mjs live GIFT-1/.test(handoffText) && /- \[ \] On the client's checkout at 360px/.test(handoffText), handoffText);
   ok('handoff prints the local merge one command per line', JSON.stringify(json(ar).mergeYourself) === JSON.stringify(['git switch main', 'git pull --ff-only', 'git merge --no-ff GIFT-1', 'git push origin main']), ar.out);
   ok('the handoff carries the measured QA result and the reviews', /- S2: .*\(PASS: gift line shows "Free" \(dev store checkout, 50 EUR cart\)\)/.test(handoffText) && /- code review: no findings in the Function/.test(handoffText), handoffText);
   write('appspec/changes/OTHER-9/change.json', '{}');
