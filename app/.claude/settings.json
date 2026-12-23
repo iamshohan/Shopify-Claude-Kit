@@ -193,6 +193,22 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^mcp__claude-in-chrome__(navigate|tabs_create_mcp)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.mjs",
+              "--chrome-approved"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
     ]
   },
   "enabledPlugins": {

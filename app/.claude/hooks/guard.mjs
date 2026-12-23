@@ -6,7 +6,7 @@
 // Three tiers: ask only for what's hard to undo, deny with a pointer where there's an alternative, log the rest.
 // Flow: Claude Code sends the tool call as JSON on stdin → decide() → enforceMode() → emit() allow, ask or deny.
 // Self-test: node .claude/hooks/guard.mjs --selftest · Mode check: node .claude/hooks/guard.mjs --mode-probe
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { basename, dirname, join, resolve, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
@@ -50,6 +50,9 @@ const DB_FILE = /(^|[\s'"=\\/:])[\w.*?-]+\.(sqlite3?|db)(-journal|-wal|-shm)?(?=
 const SESSION_READ = /\b(db|prisma)\.session\.|\bFROM\s+["'`]?Session\b/i;
 // The seal: only the guard writes it (checked by path; reading it is fine).
 const SEAL = /guard-seal/i;
+// Chrome sites the dev approved, per session: only the PostToolUse hook writes it, so the agent can't approve itself.
+const SITES = /_chrome-sites/i;
+const SITES_WHY = 'Only the guard writes _chrome-sites.json: it records the Chrome sites the dev approved this session.';
 // Direct Admin API calls with a token skip the dev store check and the seal.
 const ADMIN_HTTP = /X-Shopify-Access-Token|\/admin\/api\/(\d{4}-\d{2}|unstable)\//i;
 const FETCHERS = /^(curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|http|httpie)(\.exe)?$/i;
@@ -335,6 +338,8 @@ function decideCommand(raw, ctx, depth = 0, cwd = null) {
   const writes = shellWrites(segs, cwd, ROOT);
   // The seal by path: reading it is fine, writing it would forge what the dev was shown.
   if (writes.some((p) => p !== '?' && SEAL.test(p))) return { decision: 'deny', reason: `Only the guard writes ${SEAL_FILE}: it records what the dev was shown for a mutate.` };
+  // The recorder run by hand would approve a site the dev never saw: only Claude Code's PostToolUse hook runs it.
+  if (writes.some((p) => SITES.test(p)) || (writes.includes('?') && SITES.test(scanned)) || runSegs.some((s) => /chrome-approved/i.test(s))) return { decision: 'deny', reason: SITES_WHY };
   // Reading change.json (cat, git add, git diff) is fine; an inline script that names it is a write the guard can't follow.
   if (writes.includes('?') && /change\.json/i.test(scanned)) return { decision: 'deny', reason: 'Change state goes through node .claude/kit/app.mjs: status <ID> --json to read it; done and back to change it.' };
   // By name only for an inline script's write; cp appspec/surfaces.json elsewhere reads it, and named targets are checked below.
@@ -507,6 +512,7 @@ function decideFile(ti, cwd, ctx) {
   const lower = rel.toLowerCase();
 
   if (SEAL.test(rel)) return { decision: 'deny', reason: `Only the guard writes ${SEAL_FILE}.` };
+  if (SITES.test(rel)) return { decision: 'deny', reason: SITES_WHY };
   // .env.example and friends document the variables and hold no secrets: agents keep them current.
   if (/(^|\/)\.env(?!\.(example|sample|template|dist)$)(rc|[._-][^/]*)?$/i.test(rel) || /\.(sqlite3?|db)(-journal|-wal|-shm)?$/i.test(rel)) return { decision: 'deny', reason: 'Secrets and databases are written by the dev or the app, never by Claude.' };
   if (lower === CONFIG_REL) return configChange(ti, ctx);
@@ -558,19 +564,66 @@ const defaultCtx = {
   changes: () => listChanges(defaultCtx.config()),
   gitConfig: (key) => git.config(key), staged: () => git.staged(), isTag: (name) => git.isTag(name),
   secrets: () => secretFiles(ROOT), dirty: (paths, dir) => git.dirty(paths, dir),
+  approvedSites: (session) => readSites()[session]?.sites || [],
 };
 
 const CHROME_NAV = /^mcp__claude-in-chrome__(navigate|tabs_create_mcp)$/;
-/** A Chrome page outside the dev store and the tools QA uses asks first: the dev's other admin sessions are theirs. */
-function chromeHost(url, ctx) {
-  let host;
-  try { host = new URL(/^[a-z]+:/i.test(url) ? url : `https://${url}`).hostname.toLowerCase(); } catch { return { decision: 'ask', reason: `Open "${url.slice(0, 120)}" in your Chrome? The guard couldn't read the address.` }; }
+const SITES_FILE = join(ROOT, '.claude', 'logs', '_chrome-sites.json');
+// Only to keep the file small: a session id is never reused, so an old entry can't grant anything.
+const SITES_KEEP_MS = 7 * 24 * 3600e3;
+function readSites() { try { return JSON.parse(readFileSync(SITES_FILE, 'utf8')) || {}; } catch { return {}; } }
+
+/** What one approval covers: one store's admin (admin.shopify.com spans every store the dev can open), else the host. */
+function siteKey(url) {
+  let u;
+  try { u = new URL(/^[a-z]+:/i.test(url) ? url : `https://${url}`); } catch { return null; }
+  const host = u.hostname.toLowerCase();
+  const store = host === 'admin.shopify.com' && u.pathname.match(/^\/store\/([^/?#]+)/i);
+  return store ? `${host}/store/${store[1].toLowerCase()}` : host;
+}
+
+/**
+ * A Chrome page outside the dev store and the tools QA uses asks first: the dev's other admin sessions are theirs.
+ * Once the dev approves a site, its later pages in the same session pass and are logged (ASP-2069: 81 prompts for 6 sites).
+ */
+function chromeHost(url, ctx, session) {
+  const key = siteKey(url);
+  if (!key) return { decision: 'ask', reason: `Open "${url.slice(0, 120)}" in your Chrome? The guard couldn't read the address.` };
+  const host = key.split('/')[0];
   const store = String(devStore(ctx.config()) || '').toLowerCase();
   const handle = store.replace(/\.myshopify\.com$/, '');
   const ok = (store && host === store) || /^(localhost|127\.0\.0\.1)$/.test(host) || /(^|\.)(shopify\.dev|figma\.com)$/.test(host)
-    || (host === 'admin.shopify.com' && handle && new RegExp(`^https?://admin\\.shopify\\.com/store/${handle}(/|$|\\?)`, 'i').test(url.startsWith('http') ? url : `https://${url}`))
-    || /\.shopifypreview\.com$/.test(host);
-  return ok ? null : { decision: 'ask', reason: `Open ${host} in your Chrome (your logged-in admin)? The kit works in the dev store (${store || 'not set'}), its admin and the docs; other stores and sites are yours to open.` };
+    || (handle && key === `admin.shopify.com/store/${handle}`) || /\.shopifypreview\.com$/.test(host);
+  if (ok) return null;
+  if (session && ctx.approvedSites(session).includes(key)) return { decision: 'log', reason: `opened ${key} in Chrome: the dev approved it earlier this session` };
+  return { decision: 'ask', reason: `Open ${key} in your Chrome (your logged-in admin)? Yes covers ${key} for the rest of this session. The kit works in the dev store (${store || 'not set'}), its admin and the docs; other stores and sites are yours to open.` };
+}
+
+/**
+ * PostToolUse (guard.mjs --chrome-approved): the page opened, so a site the guard asked about was approved by the dev.
+ * Recorded per session; chromeHost lets that site's later pages through.
+ */
+function recordApprovedSite() {
+  let raw = '';
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', (c) => { raw += c; });
+  process.stdin.on('end', () => {
+    try {
+      const input = JSON.parse(raw);
+      const url = String(input.tool_input?.url || '');
+      const session = String(input.session_id || '');
+      // Asked without the session: a site that passes anyway needs no record.
+      if (!session || !CHROME_NAV.test(input.tool_name || '') || chromeHost(url, defaultCtx)?.decision !== 'ask') return;
+      const key = siteKey(url);
+      if (!key) return;
+      const now = Date.now();
+      const all = Object.fromEntries(Object.entries(readSites()).filter(([, v]) => now - Date.parse(v?.at) < SITES_KEEP_MS));
+      const sites = new Set(all[session]?.sites || []).add(key);
+      all[session] = { at: new Date(now).toISOString(), sites: [...sites] };
+      mkdirSync(dirname(SITES_FILE), { recursive: true });
+      writeFileSync(SITES_FILE, JSON.stringify(all, null, 1));
+    } catch { /* no record: the next page asks again, the safe side */ }
+  });
 }
 
 // kit-browser's run_code runs in Node with the dev's access: only the kit's QA probe runs from a file.
@@ -586,7 +639,7 @@ export function decide(input, ctx = defaultCtx) {
   if (tool === 'Skill') return { decision: 'log', reason: `ran skill ${String(ti.skill || '').slice(0, 60)}` };
   // The dev's Chrome runs as their admin: settings let the agent work in it without a prompt, so new pages stay on the
   // dev store, Shopify's admin, and the docs and design tools QA reads.
-  if (CHROME_NAV.test(tool || '') && ti.url) return chromeHost(String(ti.url), ctx);
+  if (CHROME_NAV.test(tool || '') && ti.url) return chromeHost(String(ti.url), ctx, input.session_id);
   if (['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(tool)) return decideFile(ti, input.cwd, ctx);
   // Bash, PowerShell, Monitor, and any later tool that runs a command: all read the same way.
   if (typeof ti.command === 'string') return decideCommand(ti.command, ctx, 0, input.cwd || null);
@@ -613,10 +666,10 @@ function selftest() {
   const cfg = { ...DEFAULTS, devStore: 'dev.myshopify.com', baseBranch: 'main' };
   const change = (stage, id = ID, branch = ID) => ({ id, st: { stage, branch, type: 'change' } });
   // A root .env present by default (app repos have one), and every path dirty: the strict case.
-  const ctx = ({ branch = ID, scripts = {}, master = false, changes = [change('build')], config = cfg, gitConfig = {}, staged = [], secrets = [join(ROOT, '.env')], dirty = () => true } = {}) => ({
+  const ctx = ({ branch = ID, scripts = {}, master = false, changes = [change('build')], config = cfg, gitConfig = {}, staged = [], secrets = [join(ROOT, '.env')], dirty = () => true, sites = {} } = {}) => ({
     config: () => config, branch: () => branch, scripts: () => scripts, isPath: (p) => /[/\\]/.test(p) && /\.\w+$/.test(p), master: () => master,
     read: (p) => FILES[p.replaceAll('\\', '/')] ?? null, changes: () => changes, gitConfig: (k) => [].concat(gitConfig[k] ?? []), staged: () => staged,
-    isTag: (n) => n === 'v1.2.0', secrets: () => secrets, dirty,
+    isTag: (n) => n === 'v1.2.0', secrets: () => secrets, dirty, approvedSites: (s) => sites[s] || [],
   });
   const bash = (command) => ({ tool_name: 'Bash', tool_input: { command } });
   const ps = (command) => ({ tool_name: 'PowerShell', tool_input: { command } });
@@ -811,6 +864,15 @@ function selftest() {
     [{ tool_name: 'mcp__claude-in-chrome__navigate', tool_input: { url: 'https://admin.shopify.com/store/devx' } }, 'ask'],
     [{ tool_name: 'mcp__claude-in-chrome__tabs_create_mcp', tool_input: { url: 'https://www.client-store.example/' } }, 'ask'],
     [{ tool_name: 'mcp__claude-in-chrome__navigate', tool_input: { url: 'https://shopify.dev/docs/api/checkout-ui-extensions' } }, null],
+    // A site the dev approved passes for the rest of that session only; one store's admin doesn't open another's.
+    ...[['https://test-www.client-store.example/cart', 'log'], ['https://admin.shopify.com/store/Client-Live/settings/checkout', 'log'], ['https://admin.shopify.com/store/client-other', 'ask'], ['https://www.client-store.example/', 'ask']]
+      .map(([url, want]) => [{ tool_name: 'mcp__claude-in-chrome__navigate', tool_input: { url }, session_id: 's1' }, want, ctx({ sites: { s1: ['test-www.client-store.example', 'admin.shopify.com/store/client-live'] } })]),
+    [{ tool_name: 'mcp__claude-in-chrome__navigate', tool_input: { url: 'https://test-www.client-store.example/' }, session_id: 's2' }, 'ask', ctx({ sites: { s1: ['test-www.client-store.example'] } })],
+    // Only the PostToolUse hook records approvals: the agent can't write the file or run the recorder.
+    [file('Write', '.claude/logs/_chrome-sites.json'), 'deny'], [bash(`echo '{"s":{"sites":["x.example"]}}' > .claude/logs/_chrome-sites.json`), 'deny'],
+    [bash(`node -e "require('fs').writeFileSync('.claude/logs/_chrome-sites.json','{}')"`), 'deny'],
+    [bash(`echo '{"session_id":"s","tool_name":"mcp__claude-in-chrome__navigate","tool_input":{"url":"https://x.example"}}' | node .claude/hooks/guard.mjs --chrome-approved`), 'deny'],
+    [bash('cat .claude/logs/_chrome-sites.json'), null],
     [bash('node .claude/kit/shopify.mjs dev-status'), null],
     // Agents and skills pass and are logged by name, so app.mjs review can tell they ran.
     [{ tool_name: 'Agent', tool_input: { subagent_type: 'outcome-checker', prompt: 'x' } }, 'log'], [{ tool_name: 'Skill', tool_input: { skill: 'code-review' } }, 'log'],
@@ -954,7 +1016,8 @@ function selftest() {
 
 // ── Hook entry ──
 
-runGuard({
+if (process.argv.includes('--chrome-approved')) recordApprovedSite();
+else runGuard({
   decide, selftest, root: ROOT, label: 'App kit guard', branch: () => git.branch(), sealKey: 'id',
   // Fail closed where a wrong allow could reach a store, a deploy or a protected branch, and on edits where the guard
   // protects them: kit state, specs, the kit, settings.

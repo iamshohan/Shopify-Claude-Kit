@@ -31,7 +31,7 @@ Checks: `test:` a vitest test, `qa:` measured on the dev store, `manual:` checke
 ## What the guard does
 
 It's for honest mistakes, not an agent working around it on purpose; branch protection, Partner Dashboard roles and code review are the real limits.
-- **Asks** (hard to undo): store mutations, database migrations, the safety settings in `app-kit.json` (dev store, app config, branches, verify commands, Jira URL), Claude Code's or git's settings, git commands that would discard uncommitted work.
+- **Asks** (hard to undo): store mutations, database migrations, the safety settings in `app-kit.json` (dev store, app config, branches, verify commands, Jira URL), Claude Code's or git's settings, git commands that would discard uncommitted work, and a Chrome page on a site other than the dev store, its admin and the docs. Chrome asks once per site per session: after your yes, that site's pages (one store's admin, a client's staging) open without asking until the session ends, and each is logged.
 - **Refuses with the reason:** deploys and releases, the CLI outside `shopify.mjs` (or a script that runs it), any store but `devStore`, secrets (`.env*`, SQLite, the Session table), pushes to main, app code before Gate 1.
 - **Logs** (`.claude/logs/_guard.jsonl`): new dependencies, code edits outside a change or after build, other settings changes.
 - **Bypass mode works:** what asks stays refused there (switch with Shift+Tab to auto for that step); a kit skill edited here passes and is logged.

@@ -187,6 +187,18 @@ writeFileSync(outFile, JSON.stringify({ testResults: files.map((file) => ({ name
   // Claude Code reads DO_NOT_TRACK as "feature flags off" and hides /voice and Remote Control; the Shopify opt-outs don't need it.
   const kitEnv = JSON.parse(read('.claude/settings.json')).env || {};
   ok('installed settings opt out of Shopify telemetry without DO_NOT_TRACK', kitEnv.OPT_OUT_INSTRUMENTATION === 'true' && kitEnv.SHOPIFY_CLI_NO_ANALYTICS === '1' && !('DO_NOT_TRACK' in kitEnv), JSON.stringify(kitEnv));
+  {
+    // ASP-2069: 81 Chrome prompts for 6 sites. The real PostToolUse hook records an approved site for that session only.
+    const nav = (url, session_id, args = []) => node('hooks/guard.mjs', args, {}, JSON.stringify({ tool_name: 'mcp__claude-in-chrome__navigate', tool_input: { url }, session_id, cwd: repo, permission_mode: 'default' }));
+    const said = (r) => { try { return JSON.parse(r.out).hookSpecificOutput.permissionDecision; } catch { return r.code === 0 ? 'allow' : `exit ${r.code}`; } };
+    const before = said(nav('https://staging.client-store.example/cart', 'e2e-s1'));
+    nav('https://staging.client-store.example/cart', 'e2e-s1', ['--chrome-approved']);
+    const after = said(nav('https://staging.client-store.example/checkout', 'e2e-s1'));
+    const other = said(nav('https://staging.client-store.example/cart', 'e2e-s2'));
+    const post = JSON.stringify(JSON.parse(read('.claude/settings.json')).hooks?.PostToolUse || []);
+    ok('a Chrome site the dev approved passes for the rest of that session only, recorded by the PostToolUse hook',
+      before === 'ask' && after === 'allow' && other === 'ask' && /chrome-approved/.test(post) && /claude-in-chrome__\(navigate\|tabs_create_mcp\)/.test(post), JSON.stringify({ before, after, other, post }));
+  }
 
   // Jira through the kit's own reader. Every case stops before a request; HOME points away from the dev's ~/.claude/.env.
   const noJira = Object.fromEntries(Object.keys(env).filter((k) => /^JIRA_/.test(k)).map((k) => [k, '']));
