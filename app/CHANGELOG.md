@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.1 — unreleased
+## 0.6.1 — 2026-12-23
 
 **Chrome asks once per site, not once per page.** During ASP-2069 the guard asked 81 times in two days to open pages in Chrome, for six sites: the client's admin, two staging storefronts, dev.shopify.com and the live site. Now a yes covers that site for the rest of the session. A PostToolUse hook (`guard.mjs --chrome-approved`) records the site once the page has opened, which only happens after your yes, in the git-ignored `.claude/logs/_chrome-sites.json`, keyed by session. Later pages on that site pass and are logged in `_guard.jsonl`. An approval covers one store's admin (`admin.shopify.com/store/<handle>`), not the whole admin; a new session asks again. The guard refuses any write to the record and any hand-run of the recorder, so Claude can't approve a site for itself. `CLAUDE.md` and `app-qa` now say: a client's admin, staging or other sites open only in Chrome after your yes, read-only unless you name the step. The live check stays as it was. Theme kit: no counterpart, its guard doesn't check Chrome pages.
 
