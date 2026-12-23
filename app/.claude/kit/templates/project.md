@@ -22,6 +22,20 @@
 one-page checkout shows the order summary twice), Shopify Plus or not, checkout branding (colours, fonts), markets and
 languages, the A/B tool, and the apps already in checkout. Then how the dev store differs. "unknown" until checked. -->
 
+## The client's checkout inventory
+
+<!-- ASP-2069 passed QA twice on the dev store; on the client's checkout a gift app, a Germany-only checkout layout, the
+client's own checkout rule and a region redirect broke it. List what's there, with where you read it; "unknown" until
+checked, "none" when checked and empty. Setup fills it; feasibility and propose re-check the lines a ticket touches.
+- Checkout rules and validations (Settings → Checkout → Checkout rules), with what each one checks:
+- Checkout layouts per market (the checkout editor's market picker), and which blocks each one has:
+- Apps that add or change cart lines (gift, bundle, upsell, subscription apps):
+- Redirects by region or language (headless storefront, a market redirect app), and what an emptied checkout does:
+- Existing client features that do the same job as a new change (messages, blocks, validations):
+- The staging store (URL, how to get in, whether this app is installed there), or "none: the live store":
+-->
+
+
 ## Theme logic this app replicates
 
 <!-- When an extension copies the client theme's logic (cart rules, dates, thresholds): the theme repo's local path and

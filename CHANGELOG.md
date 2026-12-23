@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.18.1 — 2026-12-23
+
+**QA through the transition, and proof before blame.** These are counterparts of app kit 0.7.0. The app kit's ASP-2069 passed QA twice while removing a product broke checkout: it judged the end state, filed a conflicting message as a note, and named the wrong cause twice.
+
+- **`shopify-qa` and `blind-qa`:** a click that waits or navigates is measured right after the click, during the wait and after it settles, with the URL before and after. A flashing error or a redirect is the result. Anything unexpected on the way is a FAIL naming its owner, never a PASS with a note.
+- **Shared run rules (both kits):**
+  - "It's not ours" needs proof: switch the suspect off, the deployed code, or the network log. Otherwise say "cause unproven".
+  - Kit terms get a plain explanation the first time they reach the dev.
+- **`shopify-build`:** at most three review rounds. After two, the dev chooses between known limits in plan.md § Not proven yet and one more round. A re-review checks the fixes against the earlier findings.
+
 ## 1.18.0 — 2026-12-19
 
 **Follow-ups run through the kit.** In real runs, every QA bug sheet, CRO comment and small fix after Gate 2 or after handoff happened outside the kit (POP-1150, POP-1065, POP-742, POP-1199): no rows, no re-measure, no record. `kit.mjs back <KEY> build --quick --reason "…"` now opens a follow-up from qa, accept, handoff or done on the same branch and draft. Each bug or comment becomes a QA row (`kit.mjs qa-add <KEY> --source followup`, a batch with `--file`). Then build in fix mode, check, push, and re-measure the new rows and the rows on pages the fix touches (the rest carried with a reason). Gate 2 is the dev's yes, and the handoff writes only `report.md` § Handoff → Follow-up n. No re-plan, and it doesn't count against the 2-round fix cap. After a handoff it also skips the outside check and blind QA; a follow-up from qa or accept still gets both. `summary` (and the exported `summary.json`) lists follow-ups apart from loops back. `.claude/CLAUDE.md` says a request about a key with logs starts from `kit.mjs status`.

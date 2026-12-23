@@ -20,14 +20,14 @@ user-invocable: false
 
 ## Stage: accept (Gate 2)
 
-Run `node .claude/kit/app.mjs gate <ID>`. Ask the dev with AskUserQuestion, built from it, in at most 20 lines:
+Run `node .claude/kit/app.mjs gate <ID>`. Ask the dev in plain text (not AskUserQuestion: a restart loses it), built from it, in at most 20 lines, and call the result "accepted on the dev store" (gate's `acceptance`), never "QA passed":
 - first, `notProvenYet` rows that aren't PASS, each with its fallback: the dev picks the fallback or accepts the risk by name
 - the result: each check's verdict, the scenarios and `qaBeyondScenarios` with their results (QA as measured, and how), the blind QA's FAILs; a WARN in a line each
-- `youMustStillDo` and the waived rows: what the live check measures on the client's store after the deploy
+- `youMustStillDo`, the waived rows and the client checkout replay: what the live check measures on the client's checkout after the deploy, and the inventory lines still "unknown"
 - **changed since Gate 1**, if any: each scenario, § Surfaces or § Retires change from what they approved
 - the surfaces that need attention, and the deploy steps they imply
 - the manual checks left for the reviewer, and any waived scenario
 - anything you are unsure of
-Options: "Accept" and "Not yet" (the dev says what). On accept: `node .claude/kit/app.mjs done <ID> accept --answer "<the dev's words>"`. On "Not yet": go back to the stage that fixes it.
+End with: "Accept, or not yet (say what)?" On accept: `node .claude/kit/app.mjs done <ID> accept --answer "<the dev's words>"`. On "Not yet": go back to the stage that fixes it.
 
 **Done when:** the dev accepted.

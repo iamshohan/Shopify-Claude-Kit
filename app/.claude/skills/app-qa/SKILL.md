@@ -10,6 +10,11 @@ You measure; fixes go back to build. A row is PASS only when a value observed on
 
 Verdicts: **PASS** (measured, meets it), **FAIL** (measured, doesn't), **BLOCKED** (can't be measured here: say what's missing). Never a PASS whose `--measured` says part of it wasn't shown.
 
+Three rules from ASP-2069, which passed QA twice while removing a product from checkout was broken:
+- **Through the transition, not the end state.** An action that waits or navigates (remove, apply, submit, a step change) is measured as the shopper sees it: screenshots or `__aq` reads right after the click, during the wait and after it settles, and the URL before and after. An error banner that flashes, a redirect, or a switch of market or language is the result, even when the end state looks right. "Cart empty" seen seconds later passed a remove that showed an error and left checkout.
+- **Anything unexpected is a FAIL, never a PASS with a note.** Another message about the same thing, an error, a redirect, a block that conflicts with the change: FAIL (or BLOCKED), naming the owner, ours or the client's. The client's own feature conflicting with ours is still a FAIL; the fix may be theirs.
+- **Who owns it is shown, not guessed.** Before telling the dev "that's the client's block" or "that's not our app", prove it: switch the suspect off and on (or ask the dev to), find the text in our deployed bundle (or not), or read the network log. Unproven, say "owner unproven" and the step that would prove it. ASP-2069 named the wrong source twice, and the dev hid a client block on the first wrong claim.
+
 ## 1. Before measuring
 
 1. **The rows, written first.** List what you'll measure before opening the store, so the results can't shape the expectations:
@@ -67,7 +72,9 @@ A FAIL whose fix stays inside the approved scenarios goes back to build on its o
 
 ## 6. The live check, after the dev deploys
 
-The dev asking for it (or running it) is the agreement: no other prompt. `node .claude/kit/app.mjs live <ID>` lists the rows (L1, L2, …): the waived rows, § You must still do, and the live rows of the latest earlier change to the same extensions, which fail when a deploy came from a tree without that change. Its `warning` says when origin's base doesn't hold the change.
+The dev asking for it (or running it) is the agreement: no other prompt. It runs on the store the dev deployed to: the client's live store, or its staging store (`appspec/project.md` § The client's checkout inventory). `node .claude/kit/app.mjs live <ID>` lists the rows (L1, L2, …): the waived rows, § You must still do, the change's shopper-facing rows replayed on the client's checkout (its `qa:` scenarios, journeys, asked and blind rows), and the live rows of the latest earlier change to the same extensions, which fail when a deploy came from a tree without that change. Its `warning` says when origin's base doesn't hold the change. This is where the change is accepted on the client's checkout; until then it's accepted on the dev store only.
+
+- **The client's setup, row by row.** Use the ticket's own products (and what the client's apps add with them, like a gift line), and every market the change targets: choose its country and language in checkout, since each market can have its own checkout layout and blocks. A block missing on one market is a FAIL saying where it isn't placed, not a cache or deploy theory, until checked in the checkout editor.
 
 - **Read-only, on the client's storefront and checkout, in kit-browser.** Load the probe as above (`__aq.env().store` says which store you're on). Look, measure, screenshot. A test cart behind the A/B gate is fine (add a product, run the variation file or set the attribute the gate reads); empty the cart and clear the attributes afterwards. Never complete a checkout, never write anything else on the client's store. The client's admin and editors aren't part of the live check: if a row needs them, ask the dev, and open them in Chrome (the guard asks once per site).
 - Each row at the widths it names (both 1440 and 360 when it names none), in a fresh session after a deploy (an open page may hold the old version). Record: `app.mjs live <ID> <L#> --verdict PASS|FAIL|BLOCKED --measured "…" --how "…"`, or several with `--file .claude/logs/<ID>/live-rows.json`.

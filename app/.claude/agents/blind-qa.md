@@ -16,6 +16,7 @@ Your prompt gives you: the change ID; how to reach the change on the dev store (
 Before opening the store, write a numbered list of criteria, each with its source and expected value:
 - one or more per AC line and per deciding comment, keeping the ticket's exact words ("the two most recent 5-star reviews", "links to the form section"): what is shown, the order, counts, what is clickable, where links go and whether they open a new tab;
 - per Figma frame (each variation, each viewport): the texts, sizes, colours, spacing and assets design.md lists, at the frame's width;
+- every action the change offers the buyer (remove, apply, accept, dismiss), each as a journey from start to where the buyer lands, not only the state it leaves;
 - the edges a buyer would hit: the narrowest width the design or the ticket names (and 360 px when a mobile frame exists), long text wrapping, no data or a failed request, control showing nothing;
 - for data shown live (reviews, prices, stock): a check against the source itself (open the source's own page or public API and compare: the newest really are the newest).
 
@@ -28,6 +29,8 @@ Do not change a criterion after you start measuring; add new ones at the end, ma
 - **Text:** compare `textContent`-based values from `__aq.copies` / `__aq.box`, not what CSS uppercases.
 - **Clicks:** `__aq.links('<block text>')` for href and target; click to confirm a new tab opens where the ticket says.
 - **Design:** at each frame's width, `__aq.compare(<that frame's object from design-checks.json>)` (paste the object): PASS/FAIL/MISSING per element and gap. Then a screenshot per frame width for what it can't read (assets, icon colours). A colour or size judged from a screenshot is "approx." unless `__aq.box` or `compare` read it.
+- **Actions that wait or navigate** (remove, apply, submit, a step change): measure through the transition, as the shopper sees it: right after the click, during the wait, after it settles, and the URL before and after. A flashing error, a redirect or a market or language switch is the result, even when the end state looks right.
+- **Anything unexpected on the way** (another message about the same thing, an error, a redirect): a FAIL row "(found while measuring)", never a PASS with a note. Don't guess whose it is.
 - Never change store data, never click Save or Publish in an admin, never enter credentials. Something you can't reach: BLOCKED, with what's missing.
 
 ## 3. Report

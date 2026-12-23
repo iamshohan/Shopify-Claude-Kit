@@ -368,6 +368,8 @@ function archivedChange(cfg, id) {
   return hits.pop() || null;
 }
 
+const APP_TOML = /^shopify\.app(\.[\w-]+)?\.toml$/i;
+
 /** Uncommitted app code: results measured now wouldn't match any commit. Build output (dist/, .shopify/) doesn't count. */
 function dirtyCode() {
   // Raw output: git() trims, which would cut the leading space of the first " M path" line.
@@ -1037,8 +1039,8 @@ function handoff(cfg, id, st) {
     ...(design.length && !saysNone(design) ? ['', '### From proposal.md § Design (this change\'s own notes; the order above comes first)', ...asBullets(design)] : []),
     ...(abLines.length ? ['', '### A/B test: activation and completion', ...abSteps(id, md).map((l) => `- [ ] ${l}`), '', 'From proposal.md § Gate (targeting and trigger):', ...asBullets(sectionLines(md, '## Gate'))] : []),
     '',
-    '### After the deploy: the live check',
-    `- [ ] Ask Claude to check it live: node .claude/kit/app.mjs live ${id}. It lists the waived rows, § You must still do and the live rows of earlier changes to the same extensions (a rollback shows there), and measures them read-only on the client's storefront and checkout.`,
+    '### After the deploy: acceptance on the client\'s checkout (the live check)',
+    `- [ ] Ask Claude to check it live: node .claude/kit/app.mjs live ${id}. It replays the change's shopper-facing QA rows on the client's checkout (with its apps, rules and market layouts), plus the waived rows, § You must still do and the live rows of earlier changes to the same extensions (a rollback shows there), read-only. Until it passes, the change is accepted on the dev store only: tell the client it's done after this, not before.`,
     ...(mustStillDo(md).length ? mustStillDo(md).map((l) => `- [ ] ${l.replace(/^[-*]\s+/, '')}`) : []),
     '',
     `Store mutations run on the dev store: ${(st.mutations || []).length}.`,
@@ -1105,6 +1107,7 @@ function gateView(cfg, id, st) {
     manual: rows.filter((s) => s.check.kind === 'manual').map((s) => `${s.id}: ${s.check.what}`),
     waived: Object.entries(st.qa?.rows || {}).filter(([, r]) => r.verdict === 'WAIVED').map(([n, r]) => `${n}: ${r.reason}`),
     youMustStillDo: mustStillDo(md),
+    acceptance: 'on the dev store only. The client\'s checkout (its apps, rules, market layouts) is checked by the live check after the deploy, which replays the shopper-facing rows there: say "accepted on the dev store", not "QA passed".',
     reviews: Object.fromEntries(Object.entries(st.reviews || {}).map(([k, r]) => [k, r.found])),
     untracedReviews: Object.entries(st.reviews || {}).filter(([, r]) => r.untraced).map(([k, r]) => `${k}: recorded without a logged run (${r.untraced})`),
   };
@@ -1249,6 +1252,9 @@ const LIVE_RULES = [
   'Read-only on the client\'s storefront and checkout, in kit-browser: look, measure, screenshot.',
   'A test cart behind the A/B gate is allowed (the variation file, or the attribute the gate reads); empty it and clear the attributes afterwards.',
   'Never complete a checkout, never open the client\'s admin, never write anything else on the client\'s store (no settings, no editor, no mutations).',
+  'Client checkout rows: the change\'s own journeys and blind rows, replayed with the client\'s apps, rules and the layout of each market the change targets (choose the market\'s country and language). The dev store had none of them.',
+  'An action that waits or navigates (remove, apply, submit) is measured through the transition, as frames: a banner that flashes, a redirect, a market or language switch. The end state alone is not the result.',
+  'Anything else in the journey that conflicts with the change (another message about the same thing, an error, a redirect) is a FAIL naming who owns it, ours or the client\'s, never a PASS with a note. Who owns it is shown, not guessed: switch it off, or find it in the deployed bundle or the network log.',
 ];
 
 const liveOf = (to) => { try { return JSON.parse(readFileSync(join(ROOT, to, 'live.json'), 'utf8')); } catch { return null; } };
@@ -1271,16 +1277,23 @@ function extensionsOf(st, items) {
 }
 
 /**
- * What the live check measures, in order: this change's waived rows, § You must still do, and the PASS live rows of the
- * latest earlier change to each extension it touched (they fail when a deploy came from a tree without that change).
+ * What the live check measures, in order: this change's waived rows, § You must still do, the dev-store rows replayed on
+ * the client's checkout, and the PASS live rows of the latest earlier change to each extension it touched (they fail
+ * when a deploy came from a tree without that change).
  */
-export function liveRows({ waived, mustDo, earlier }) {
+export function liveRows({ waived, mustDo, replay = [], earlier }) {
   return [
     ...waived.map((w) => ({ source: `waived ${w.id}`, criterion: w.criterion, expected: w.expected })),
     ...mustDo.map((l) => ({ source: 'you must still do', criterion: l.replace(/^[-*]\s+/, ''), expected: 'as the line says' })),
+    ...replay.map((r) => ({ source: `client checkout: ${r.id}${r.kind ? ` (${r.kind})` : ''}`, criterion: r.criterion, expected: r.expected })),
     ...earlier.map((e) => ({ source: `rollback check: ${e.change} ${e.row}`, criterion: e.criterion, expected: e.expected })),
   ].map((r, i) => ({ id: `L${i + 1}`, ...r }));
 }
+
+// ASP-2069 passed QA twice on the dev store while the client's checkout (its gift app, a market's own checkout layout,
+// its own checkout rule, a region redirect) broke the remove flow. The shopper-facing rows run again there; Figma and
+// data rows don't change between stores, so they stay dev-store rows.
+const REPLAY_SOURCES = ['journey', 'asked', 'blind'];
 
 function liveRowsFor(cfg, id, st, to) {
   const md = read(`${to}/proposal.md`);
@@ -1305,7 +1318,14 @@ function liveRowsFor(cfg, id, st, to) {
     shared.forEach((h) => seen.add(h));
     for (const r of passed) earlier.push({ change: o.st.id, row: r.id, criterion: r.criterion, expected: r.expected });
   }
-  return liveRows({ waived, mustDo: mustStillDo(md), earlier });
+  const verdict = (n) => st.qa?.rows?.[n]?.verdict;
+  const replay = [
+    ...rows.filter((s) => s.check.kind === 'qa' && verdict(s.id.toUpperCase()) !== 'WAIVED')
+      .map((s) => ({ id: s.id.toUpperCase(), criterion: `${s.given} · ${s.when} · ${s.then}`, expected: s.check.expected || s.then })),
+    ...(st.qa?.extra || []).filter((q) => REPLAY_SOURCES.includes(q.source) && verdict(q.id) !== 'WAIVED')
+      .map((q) => ({ id: q.id, kind: q.source, criterion: q.criterion, expected: q.expected })),
+  ];
+  return liveRows({ waived, mustDo: mustStillDo(md), replay, earlier });
 }
 
 // ── Retro and summary ──
@@ -1653,6 +1673,8 @@ function selftest() {
     .map((r) => LIMIT_CLAIM.test(r)), [true, true, false, false]);
   eq('the live check lists waived rows, § You must still do, then earlier changes\' rows, numbered L1…', liveRows({ waived: [{ id: 'S1', criterion: 'gap', expected: '14px' }], mustDo: ['- On a phone: the line wraps'], earlier: [{ change: 'A-1', row: 'L2', criterion: 'no note', expected: 'absent' }] })
     .map((r) => `${r.id} ${r.source}: ${r.criterion}`), ['L1 waived S1: gap', 'L2 you must still do: On a phone: the line wraps', 'L3 rollback check: A-1 L2: no note']);
+  eq('the live check replays shopper-facing rows on the client\'s checkout, before the rollback rows', liveRows({ waived: [], mustDo: [], replay: [{ id: 'S2', criterion: 'remove the course', expected: 'no error, stays in checkout' }, { id: 'Q4', kind: 'blind', criterion: 'one message', expected: 'only ours' }], earlier: [{ change: 'A-1', row: 'L2', criterion: 'no note', expected: 'absent' }] })
+    .map((r) => `${r.id} ${r.source}`), ['L1 client checkout: S2', 'L2 client checkout: Q4 (blind)', 'L3 rollback check: A-1 L2']);
   eq('§ You must still do: "none" is nothing', [mustStillDo('## You must still do\n\nnone\n'), mustStillDo('## You must still do\n\n- On the live store: the block\n')], [[], ['- On the live store: the block']]);
   eq('a blind QA run the dev skipped owes nothing more', owe({ reviews: { blind: { waived: true } } }).length, 0);
   eq('a ticket read with --also gives no AC or frames to cover', [acLines([{ also: true, description: '### AC\n- Show the delivery wish line in checkout', fields: {} }]),
@@ -1887,7 +1909,9 @@ switch (verb) {
     // the review on this code.
     if (/\b(reviewed inline|inline review|carried over from|from (an |the )?earlier review|already reviewed|same as before|not re-?run)\b/i.test(found)) fail(`--found says the review didn't run on this code ("${found.slice(0, 80)}"). Run ${kind === 'code' ? '/code-review' : kind === 'security' ? '/security-review' : `the ${kind === 'blind' ? 'blind-qa' : 'outcome-checker'} agent`} now and record what it found.`);
     if (['code', 'security', 'blind'].includes(kind)) {
-      const dirty = dirtyCode(cfg);
+      // ASP-2069: app dev rewrote shopify.app.toml (its dev URLs) and the review couldn't be recorded. The config isn't
+      // what code review reads; a change's own toml edit is a declared surface, committed with the build.
+      const dirty = dirtyCode(cfg).filter((f) => !APP_TOML.test(f));
       if (dirty.length) fail(`Commit first: a review is recorded against committed code (uncommitted: ${dirty.slice(0, 5).join(', ')}).`);
     }
     // The guard logs every agent and skill call by name: a record needs a run after the last one (or, for the handoff
@@ -2095,7 +2119,7 @@ switch (verb) {
       ...(!batch ? { rules: LIVE_RULES } : {}),
       rows: live.rows.map((r) => `${r.id} [${r.source}] ${r.criterion}${r.expected && r.expected !== 'as the line says' ? ` (expected ${r.expected})` : ''}${live.results[r.id] ? ` → ${live.results[r.id].verdict}${live.results[r.id].measured ? `: ${live.results[r.id].measured}` : ''}` : ''}`),
       next: [
-        !live.rows.length && 'nothing to check live: no waived rows, no § You must still do, no earlier live rows on these extensions',
+        !live.rows.length && 'nothing to check live: no waived rows, no § You must still do, no shopper-facing QA rows, no earlier live rows on these extensions',
         open.length && `measure ${open.map((r) => r.id).join(', ')} on the client's store, then: app.mjs live ${id} <L#> --verdict PASS|FAIL|BLOCKED --measured "…" --how "…" (or --file .claude/logs/${id}/live-rows.json)`,
         rollback.length && `${rollback.map((r) => r.id).join(', ')}: an earlier change's row fails, so the deploy most likely came from a tree without it (a rollback). Tell the dev: redeploy from ${cfg.baseBranch} after app.mjs predeploy. No code fix`,
         own.length && `${own.map((r) => r.id).join(', ')} failed: a follow-up on the same branch, with these rows as its § Reproduce (from ${old.to}/live.json): git switch ${old.st.branch}, git merge --no-edit origin/${cfg.baseBranch}, then app.mjs start ${id.toLowerCase()}-live-fix --type fix --quick`,

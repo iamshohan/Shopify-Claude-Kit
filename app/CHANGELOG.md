@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.7.0 — 2026-12-23
+
+**Accepted on the client's checkout, not just the dev store.** ASP-2069 passed QA twice on the dev store, and the dev then found that removing a product broke checkout. Four things on the client's checkout caused it, and the dev store had none of them: a gift app adding lines, a market with its own checkout layout, the client's own checkout rule, and a region redirect. They surfaced only after the estimate. QA also judged the remove by the end state ("cart empty"), filed a conflicting client message as a topic to raise rather than a FAIL, and named the wrong cause twice.
+
+- **The live check replays the change's shopper-facing rows on the client's checkout:** its `qa:` scenarios and its journey, asked and blind rows. Before, it listed only waived rows, § You must still do and rollback rows, so a clean dev-store QA left nothing to check. Figma and data rows stay on the dev store. The live check runs on the store the dev deployed to, live or staging.
+- **Gate 2 says "accepted on the dev store"** (gate's `acceptance`), never "QA passed". The handoff's checklist calls the live check the acceptance on the client's checkout, and says to tell the client after it, not before.
+- **Client checkout inventory** in `appspec/project.md`: checkout rules, the checkout layout per market, apps that add cart lines, redirects, client features doing the same job, and the staging store.
+  - `/app-setup` fills it.
+  - `/app-investigate` checks the lines a ticket can meet before estimating, and the estimate includes the live check.
+  - Propose puts each line the change can meet into § Not proven yet with the scenario that proves it. An "unknown" on a line the change depends on becomes a Gate 1 question.
+  - Existing repos get the section when propose next runs.
+- **QA through the transition:** an action that waits or navigates is measured right after the click, during the wait and after it settles, with the URL before and after. Anything unexpected on the way is a FAIL naming its owner, never a PASS with a note. This is in `app-qa`, `blind-qa` and the live check's rules.
+- **Ownership needs proof:** a toggle, the deployed code or the network log. Otherwise the message says "cause unproven". This is in the run rules both kits share.
+- **At most three code-review rounds.** After two, the dev chooses between known limits and one more round. A re-review checks the fixes against the earlier findings, not the whole diff. Timing or state logic gets a decision table in § Design at Gate 1. ASP-2069 ran five rounds on a timing heuristic.
+- **`review` no longer refuses** because `app dev` rewrote `shopify.app.toml` (its dev URLs).
+- **Questions at propose and Gate 2 come as plain text,** not AskUserQuestion. Two dialogs were lost when the session restarted.
+- **Plain words for kit terms** the first time they reach the dev. The dev asked "what do you mean" about ten times.
+
+Theme kit 1.18.1 gets the counterparts: transition QA and unexpected-is-FAIL in `shopify-qa` and its `blind-qa`, the cap on review rounds, and the shared rules. The client checkout inventory has no theme counterpart, because theme QA already runs on a draft theme in the client's own store.
+
 ## 0.6.1 — 2026-12-23
 
 **Chrome asks once per site, not once per page.** During ASP-2069 the guard asked 81 times in two days to open pages in Chrome, for six sites: the client's admin, two staging storefronts, dev.shopify.com and the live site. Now a yes covers that site for the rest of the session. A PostToolUse hook (`guard.mjs --chrome-approved`) records the site once the page has opened, which only happens after your yes, in the git-ignored `.claude/logs/_chrome-sites.json`, keyed by session. Later pages on that site pass and are logged in `_guard.jsonl`. An approval covers one store's admin (`admin.shopify.com/store/<handle>`), not the whole admin; a new session asks again. The guard refuses any write to the record and any hand-run of the recorder, so Claude can't approve a site for itself. `CLAUDE.md` and `app-qa` now say: a client's admin, staging or other sites open only in Chrome after your yes, read-only unless you name the step. The live check stays as it was. Theme kit: no counterpart, its guard doesn't check Chrome pages.

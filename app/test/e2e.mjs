@@ -369,7 +369,11 @@ writeFileSync(outFile, JSON.stringify({ testResults: files.map((file) => ({ name
   rmSync(join(repo, 'extensions/gift/src/wip.js'));
   commit('drop the extra scope');
   ok('review needs what the review found', app('review', ID, 'code').code !== 0);
-  ok('review records the code review', review(ID, 'code', 'no findings in the Function').code === 0 && json(app('status', ID, '--json')).reviews?.code?.found === 'no findings in the Function');
+  // ASP-2069: app dev rewrote the app config's dev URLs and the review couldn't be recorded.
+  write('shopify.app.toml', `${read('shopify.app.toml')}application_url = "https://dev-tunnel.example"\n`);
+  const tomlDirty = review(ID, 'code', 'no findings in the Function');
+  git('checkout', '--', 'shopify.app.toml');
+  ok('review records the code review, with the app config rewritten by the CLI and uncommitted', tomlDirty.code === 0 && json(app('status', ID, '--json')).reviews?.code?.found === 'no findings in the Function', tomlDirty.all);
   ok('no verification.md: change.json and the gate output hold the record', !existsSync(join(repo, C(ID, 'verification.md'))) && !existsSync(join(repo, C(ID, 'tasks.md'))));
   const b2 = app('done', ID, 'build');
   ok('done build passes when the surfaces match and the review is recorded', b2.code === 0, b2.all);
@@ -456,7 +460,7 @@ writeFileSync(outFile, JSON.stringify({ testResults: files.map((file) => ({ name
   ok('the handoff says deploy releases at once, how to hold it back, and which config', /releases it to every installed store at once/.test(handoffText) && /--no-release/.test(handoffText) && /--config/.test(handoffText), handoffText);
   ok('the handoff doesn\'t ask to place a block for a Function-only change', !/Place the block/.test(handoffText), handoffText);
   ok('the handoff skips the app server when only an extension and the app config changed', !/hosting/.test(handoffText), handoffText);
-  ok('the handoff ends with the live check and § You must still do', /### After the deploy: the live check\n- \[ \] Ask Claude to check it live: node \.claude\/kit\/app\.mjs live GIFT-1/.test(handoffText) && /- \[ \] On the client's checkout at 360px/.test(handoffText), handoffText);
+  ok('the handoff ends with the live check and § You must still do', /### After the deploy: acceptance on the client's checkout \(the live check\)\n- \[ \] Ask Claude to check it live: node \.claude\/kit\/app\.mjs live GIFT-1/.test(handoffText) && /- \[ \] On the client's checkout at 360px/.test(handoffText), handoffText);
   ok('handoff prints the local merge one command per line', JSON.stringify(json(ar).mergeYourself) === JSON.stringify(['git switch main', 'git pull --ff-only', 'git merge --no-ff GIFT-1', 'git push origin main']), ar.out);
   ok('the handoff carries the measured QA result and the reviews', /- S2: .*\(PASS: gift line shows "Free" \(dev store checkout, 50 EUR cart\)\)/.test(handoffText) && /- code review: no findings in the Function/.test(handoffText), handoffText);
   write('appspec/changes/OTHER-9/change.json', '{}');
@@ -637,14 +641,21 @@ writeFileSync(outFile, JSON.stringify({ testResults: files.map((file) => ({ name
     && json(lg).rules?.some((r) => /Never complete a checkout/.test(r)) && existsSync(join(repo, 'appspec', 'archive', giftArchive, 'live.json')), lg.all);
   ok('a live PASS needs what was seen and how', /needs what you saw/.test(app('live', ID, 'L1', '--verdict', 'PASS').err));
   const lr = app('live', ID, 'L1', '--verdict', 'PASS', '--measured', 'gift line "Free" at 360px', '--how', 'kit-browser on the client checkout, 360px, test cart emptied after');
-  ok('live records a row and says to commit live.json', lr.code === 0 && /^1 PASS, 0 FAIL, 0 open/.test(json(lr).summary || '') && json(lr).next?.some((n) => /git add -- appspec\/archive\/.*live\.json/.test(n)), lr.all);
+  // 0.7.0 (ASP-2069): the change's qa: scenarios are replayed on the client's checkout.
+  ok('live replays the change\'s qa: scenarios and blind rows on the client\'s checkout', json(lg).rows?.some((r) => /^L2 \[client checkout: S2\]/.test(r)) && json(lg).rows?.some((r) => /\[client checkout: Q2 \(blind\)\]/.test(r)), JSON.stringify(json(lg).rows));
+  ok('live records a row and lists the rows still open', lr.code === 0 && /^1 PASS, 0 FAIL, (\d+) open/.test(json(lr).summary || '') && json(lr).next?.some((n) => /^measure L2/.test(n)), lr.all);
+  const giftRest = json(lr).rows.slice(1).map((r) => ({ row: r.split(' ')[0], verdict: 'PASS', measured: 'gift line "Free"', how: 'kit-browser on the client checkout, 360px, test cart emptied after' }));
+  write(`.claude/logs/${ID}/live-rows.json`, JSON.stringify(giftRest));
+  const lr2 = app('live', ID, '--file', `.claude/logs/${ID}/live-rows.json`);
+  ok('live records the rest in one call and says to commit live.json', lr2.code === 0 && /0 FAIL, 0 open/.test(json(lr2).summary || '') && json(lr2).next?.some((n) => /git add -- appspec\/archive\/.*live\.json/.test(n)), lr2.all);
   const lm = json(app('live', MN));
   ok('live of a later change to the same extension re-checks the earlier change\'s live rows (a rollback shows there), and warns that origin/main lacks the change',
-    lm.rows?.length === 2 && /^L1 \[you must still do\]/.test(lm.rows[0]) && /^L2 \[rollback check: GIFT-1 L1\]/.test(lm.rows[1]) && /doesn't contain MNT-4/.test(lm.warning || ''), JSON.stringify(lm));
-  write(`.claude/logs/${MN}/live-rows.json`, JSON.stringify([{ row: 'L1', verdict: 'FAIL', measured: 'the line says "Gratis"', how: 'kit-browser, 1440px' }, { row: 'L2', verdict: 'FAIL', measured: 'old line', how: 'kit-browser, 360px' }]));
+    /^L1 \[you must still do\]/.test(lm.rows?.[0]) && lm.rows.some((r) => /\[rollback check: GIFT-1 L1\]/.test(r)) && /\[rollback check/.test(lm.rows.at(-1)) && /doesn't contain MNT-4/.test(lm.warning || ''), JSON.stringify(lm));
+  const rb = (lm.rows || []).find((r) => /\[rollback check: GIFT-1 L1\]/.test(r))?.split(' ')[0] || 'L?';
+  write(`.claude/logs/${MN}/live-rows.json`, JSON.stringify([{ row: 'L1', verdict: 'FAIL', measured: 'the line says "Gratis"', how: 'kit-browser, 1440px' }, { row: rb, verdict: 'FAIL', measured: 'old line', how: 'kit-browser, 360px' }]));
   const lf = json(app('live', MN, '--file', `.claude/logs/${MN}/live-rows.json`));
   ok('a live FAIL starts a quick follow-up on the same branch; a failing rollback row says redeploy, not fix', lf.next?.some((n) => /L1 failed: a follow-up on the same branch.*git switch MNT-4.*start mnt-4-live-fix --type fix --quick/.test(n))
-    && lf.next?.some((n) => /L2: an earlier change's row fails.*redeploy/.test(n)), JSON.stringify(lf));
+    && lf.next?.some((n) => new RegExp(`${rb}: an earlier change's row fails.*redeploy`).test(n)), JSON.stringify(lf));
   ok('status of an archived change shows its live check', /Live check: 0 PASS, 2 FAIL/.test(app('status', MN).out), app('status', MN).out);
   commit('live checks');
 

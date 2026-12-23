@@ -31,6 +31,8 @@ Don't change a criterion once you start measuring; add new ones at the end, mark
 - **Right theme, right width:** `__qa.env()`'s `theme.id` must be the draft's after every navigation (an app or a market redirect can drop the preview), and `innerWidth` the viewport you set with `browser_resize`. A result on the wrong theme or width doesn't count.
 - **Text** with `__qa.text`, links with their `href` and `target` and then a click; **design** at each frame's width with the values from `design-checks.json` (`__qa.css`, `__qa.gap`, `__qa.pad`), a screenshot for what those can't read.
 - **A/B port:** check control and the variant the way the prompt says; never compare the draft with control alone.
+- **Actions that wait or navigate** (add to cart, remove, submit, a filter): measure through the transition, as the shopper sees it: right after the click, during the wait, after it settles, and the URL before and after. A flashing error or a redirect is the result, even when the end state looks right.
+- **Anything unexpected on the way** (another message about the same thing, an error, a redirect): a FAIL row "(found while measuring)", never a PASS with a note. Don't guess whose it is.
 - Never change store data, never click Save or Publish in an admin, never enter credentials, never complete a checkout. Something you can't reach: BLOCKED, with what's missing.
 
 ## 3. Report

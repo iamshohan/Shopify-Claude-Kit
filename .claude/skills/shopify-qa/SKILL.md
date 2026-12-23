@@ -51,6 +51,8 @@ Never write "QA passed" while any row is FAIL, NOT TESTED or BLOCKED.
 | a style that isn't applying | `__qa.why(sel, prop)` |
 | layout at a width | `__qa.overflow()`, then the checks above |
 | a click or toggle | `__qa.snap()` → act → `__qa.diff()` |
+| a click that waits or navigates (add to cart, remove, submit, a filter) | through the transition, as the shopper sees it: right after the click, during the wait and after it settles (screenshots or `__qa` reads), and the URL before and after. A flashing error, a redirect or a market or language switch is the result, even when the end state looks right (the app kit's ASP-2069 passed a remove that showed an error and left checkout) |
+| something unexpected on the way (another message about the same thing, an error, a redirect) | a FAIL naming who owns it, never a PASS with a note. Ownership is shown, not guessed: switch it off, or find it in the theme or in an app's script |
 | an animation | `await __qa.motion(sel, 600)` |
 | JS errors | `__qa.errors()` |
 | the How column | `__qa.report()` (copy the call verbatim) |
