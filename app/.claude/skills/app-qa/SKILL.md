@@ -10,10 +10,9 @@ You measure; fixes go back to build. A row is PASS only when a value observed on
 
 Verdicts: **PASS** (measured, meets it), **FAIL** (measured, doesn't), **BLOCKED** (can't be measured here: say what's missing). Never a PASS whose `--measured` says part of it wasn't shown.
 
-Three rules for every row (ASP-2069 passed QA twice while the flow it changed was broken):
+Two rules for every row, besides the run rules' proof before blaming another owner (ASP-2069 passed QA twice while the flow it changed was broken):
 - **Through the transition, not the end state.** An action that waits or navigates (remove, apply, submit, a step change) is measured as the shopper sees it: screenshots or `__aq` reads right after the click, during the wait and after it settles, and the URL before and after. An error that flashes, a redirect, or a switch of market or language is the result, even when the end state looks right.
 - **Anything unexpected in the flow the change touches is a FAIL, never a PASS with a note:** another message about the same thing, an error shown to the shopper, a redirect, a block that conflicts with the change. Name the owner, ours or the client's; a client feature conflicting with ours is still a FAIL, and the fix may be theirs. Something that also happens without the change (control, the baseline, before the deploy) was already there: record it in the row's `--measured`, not as a FAIL. Console noise from other apps outside the flow isn't a row.
-- **Who owns it is shown, not guessed** (the run rules: "It's not ours" needs proof).
 
 ## 1. Before measuring
 

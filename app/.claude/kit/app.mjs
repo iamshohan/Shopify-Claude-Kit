@@ -383,7 +383,7 @@ function dirtyCode() {
  */
 export function uncommitted(dirty) {
   const list = `uncommitted: ${dirty.slice(0, 5).join(', ')}${dirty.length > 5 ? ' …' : ''}`;
-  if (!dirty.length || !dirty.every((f) => APP_TOML.test(f))) return list;
+  if (!dirty.every((f) => APP_TOML.test(f))) return list;
   return `${list}. Only the app config: if you didn't edit it, the Shopify CLI did (a field it dropped, dev URLs). Commit it on its own (git commit -m "App config: Shopify CLI rewrite" -- ${dirty.join(' ')}), tell the dev in one line, and declare it in § Surfaces if the surfaces check lists it. Never stash or revert it`;
 }
 
@@ -634,12 +634,13 @@ const EXIT_CHECKS = {
   verify: (cfg, id, st) => {
     const digest = codeDigest(cfg);
     const md = proposalOf(cfg, id);
+    const dirty = dirtyCode(cfg);
     return [
       !st.verify && `run node .claude/kit/app.mjs verify ${id}`,
       st.verify && st.verify.digest !== digest && 'the code changed after the last verify: run verify again',
       st.verify && st.verify.proposal !== proposalDigest(md) && 'the scenarios, § Surfaces or § Retires changed after the last verify: run verify again',
       st.verify && !st.verify.ok && `verify failed: ${st.verify.checks.filter((c) => c.verdict === 'FAIL').map((c) => c.name).join(', ')}. Fix (back to build), then verify again`,
-      dirtyCode(cfg).length && `commit the work first (${uncommitted(dirtyCode(cfg))})`,
+      dirty.length && `commit the work first (${uncommitted(dirty)})`,
       ...openQa(cfg, st, scenariosFrom(md)).map((q) => `QA ${q}`),
       ...(strict(st) ? owedQaOf(cfg, id, st, md).map((q) => q.replace('<ID>', id)) : []),
       reviewProblem(cfg, st, 'code', digest)?.replace('<ID>', id),
@@ -1049,13 +1050,8 @@ function handoff(cfg, id, st) {
     ...(design.length && !saysNone(design) ? ['', '### From proposal.md § Design (this change\'s own notes; the order above comes first)', ...asBullets(design)] : []),
     ...(abLines.length ? ['', '### A/B test: activation and completion', ...abSteps(id, md).map((l) => `- [ ] ${l}`), '', 'From proposal.md § Gate (targeting and trigger):', ...asBullets(sectionLines(md, '## Gate'))] : []),
     '',
-    ...(replaysOnClient(cfg, st) ? [
-      '### After the deploy: acceptance on the client\'s store (the live check)',
-      `- [ ] Ask Claude to check it live: node .claude/kit/app.mjs live ${id}. It replays the QA rows shoppers see on the client's store (with its apps, rules and market layouts), plus the waived rows, § You must still do and the live rows of earlier changes to the same extensions (a rollback shows there), read-only. Until it passes, the change is accepted on the dev store only: tell the client it's done after this, not before.`,
-    ] : [
-      '### After the deploy: the live check',
-      `- [ ] Ask Claude to check it live: node .claude/kit/app.mjs live ${id}. It lists the waived rows, § You must still do and the live rows of earlier changes to the same extensions (a rollback shows there), and measures them read-only on the client's store.`,
-    ]),
+    '### After the deploy: the live check',
+    `- [ ] Ask Claude to check it live: node .claude/kit/app.mjs live ${id}. It measures read-only on the client's store ${replaysOnClient(cfg, st) ? 'the QA rows shoppers see (with its apps, rules and market layouts), ' : ''}the waived rows, § You must still do and the live rows of earlier changes to the same extensions (a rollback shows there).${replaysOnClient(cfg, st) ? ' Until it passes, the change is accepted on the dev store only: tell the client it\'s done after this, not before.' : ''}`,
     ...(mustStillDo(md).length ? mustStillDo(md).map((l) => `- [ ] ${l.replace(/^[-*]\s+/, '')}`) : []),
     '',
     `Store mutations run on the dev store: ${(st.mutations || []).length}.`,
@@ -1136,12 +1132,13 @@ function runHandoff(cfg, id, st) {
   const P = specPaths(cfg);
   const md = proposalOf(cfg, id);
   const rows = scenariosFrom(md);
+  const dirty = dirtyCode(cfg);
   const problems = [
     st.stage !== 'handoff' && `${id} is at stage "${st.stage}"; handoff comes after Gate 2`,
     !st.verify?.ok && 'verify hasn\'t passed',
     st.verify && st.verify.digest !== codeDigest(cfg) && 'the code changed after verify: run verify again (back to verify)',
     st.verify && st.verify.proposal !== proposalDigest(md) && 'the scenarios, § Surfaces or § Retires changed after verify: run verify again (back to verify)',
-    dirtyCode(cfg).length && `commit the work first (${uncommitted(dirtyCode(cfg))})`,
+    dirty.length && `commit the work first (${uncommitted(dirty)})`,
     // A proposal from before 0.3.0 has no such heading; it isn't refused for it.
     md.split(/\r?\n/).some((l) => l.trim() === '## Client comment') && !sectionLines(md, '## Client comment').some((l) => l && !l.startsWith('<!--'))
       && 'write proposal.md § Client comment: the comment for the dev to post for the client (what\'s done and when shoppers see it, what differs from the ticket, what the client or CRO does next)',
@@ -1269,9 +1266,7 @@ const LIVE_RULES = [
   'Read-only on the client\'s storefront and checkout, in kit-browser: look, measure, screenshot.',
   'A test cart behind the A/B gate is allowed (the variation file, or the attribute the gate reads); empty it and clear the attributes afterwards.',
   'Never complete a checkout, never open the client\'s admin, never write anything else on the client\'s store (no settings, no editor, no mutations).',
-  'Client checkout rows: the change\'s own journeys and blind rows, replayed with the client\'s apps, rules and the layout of each market the change targets (choose the market\'s country and language). The dev store had none of them.',
-  'An action that waits or navigates (remove, apply, submit) is measured through the transition, as frames: a banner that flashes, a redirect, a market or language switch. The end state alone is not the result.',
-  'Anything else in the journey that conflicts with the change (another message about the same thing, an error, a redirect) is a FAIL naming who owns it, ours or the client\'s, never a PASS with a note. Who owns it is shown, not guessed: switch it off, or find it in the deployed bundle or the network log.',
+  'Each row through its transition, with the client\'s apps and every market the change targets; anything in the flow that conflicts with the change is a FAIL naming its proven owner (the app-qa skill\'s rules).',
 ];
 
 const liveOf = (to) => { try { return JSON.parse(readFileSync(join(ROOT, to, 'live.json'), 'utf8')); } catch { return null; } };
@@ -1311,20 +1306,23 @@ export function liveRows({ waived, mustDo, replay = [], earlier }) {
 // aren't on the dev store (ASP-2069). Rows a shopper sees run again there; Figma and data rows don't change between
 // stores, and admin, webhook or backend rows can't be measured read-only on a storefront.
 const REPLAY_SOURCES = ['journey', 'asked', 'blind'];
-const SHOPPER_TARGET = /^(purchase|cart|customer-account|checkout)\./i;
-const SHOPPER_TYPE = /^(theme|checkout_ui_extension|checkout_post_purchase|web_pixel_extension|cart_transform|\w*discounts?|delivery_customization|payment_customization|cart_checkout_validation)$/i;
+// Listed by what shoppers never meet, so a new extension type Shopify adds is replayed rather than skipped.
+const STAFF_TYPE = /^(admin|flow|pos|marketing)_/i;
+const STAFF_TARGET = /^(admin|pos)\./i;
 
-/** An extension shoppers meet: a storefront or checkout UI target, a theme app extension, a checkout Function. */
+/** An extension shoppers meet: anything but an admin, Flow, POS or marketing one. */
 export function shopperExtension(handle, items) {
   const type = String(items[`extension:${handle}`] || '').split(' in ')[0];
   const targets = Object.keys(items).filter((k) => k.startsWith(`target:${handle}/`)).map((k) => k.slice(`target:${handle}/`.length));
-  return SHOPPER_TYPE.test(type) || targets.some((t) => SHOPPER_TARGET.test(t));
+  return !STAFF_TYPE.test(type) && !(targets.length && targets.every((t) => STAFF_TARGET.test(t)));
 }
+
+const touchesShoppers = (handles, items) => [...handles].some((h) => shopperExtension(h, items));
 
 /** Whether the change touched anything shoppers meet, so the live check replays its rows on the client's store. */
 function replaysOnClient(cfg, st) {
   const items = readItems(treeReader(ROOT), { configName: cfg.appConfig }).items;
-  return extensionsOf(st, items).some((h) => shopperExtension(h, items));
+  return touchesShoppers(extensionsOf(st, items), items);
 }
 
 function liveRowsFor(cfg, id, st, to) {
@@ -1351,7 +1349,7 @@ function liveRowsFor(cfg, id, st, to) {
     for (const r of passed) earlier.push({ change: o.st.id, row: r.id, criterion: r.criterion, expected: r.expected });
   }
   const verdict = (n) => st.qa?.rows?.[n]?.verdict;
-  const replay = ![...mine].some((h) => shopperExtension(h, items)) ? [] : [
+  const replay = !touchesShoppers(mine, items) ? [] : [
     ...rows.filter((s) => s.check.kind === 'qa' && verdict(s.id.toUpperCase()) !== 'WAIVED')
       .map((s) => ({ id: s.id.toUpperCase(), criterion: `${s.given} · ${s.when} · ${s.then}`, expected: s.check.expected || s.then })),
     ...(st.qa?.extra || []).filter((q) => REPLAY_SOURCES.includes(q.source) && verdict(q.id) !== 'WAIVED')

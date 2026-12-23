@@ -17,6 +17,7 @@ This kit's own rules are next to this file (`kit-runs.md` or `app-runs.md`).
 - **A refused chained command** (`a && b; c`): run its parts on their own to see which one the guard means, before blaming the rule.
 - **Two failed attempts at the same thing → stop**, say what you tried and what you saw, and ask the dev.
 - **"It's not ours" needs proof.** Before telling the dev or the client that another app, a client block, a setting or the platform causes something, show it: switch the suspect off and on (or ask the dev to), find the text in the deployed code (or not), or read the network log. Without that, say "cause unproven" and the step that would prove it: a wrong claim sends the dev or the client to change the wrong thing.
+- **Gates and questions to the dev end your message in plain text, then you wait.** Not AskUserQuestion: a session restart loses its dialog and the answer with it.
 - **How you talk to the dev.** The documents hold the detail; chat carries what the dev has to act on.
   - Open with what needs the dev, or "Nothing needed from you".
   - A message between gates is at most 6 lines. Point to the document section instead of quoting it.
