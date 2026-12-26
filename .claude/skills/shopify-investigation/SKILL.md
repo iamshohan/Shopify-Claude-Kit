@@ -21,7 +21,7 @@ An investigation ends in an answer backed by evidence, not in a code change. The
 
 ### First: the question
 
-1. **Read the input.** A ticket key → `node .claude/kit/jira.mjs <KEY>`, plus up to three related tickets with `--no-comments` (skip process tickets). A question from the dev is already in § Question.
+1. **Read the input.** A Jira key → `node .claude/kit/jira.mjs <KEY>`, plus up to three related tickets with `--no-comments` (skip process tickets). A task from another tracker (Monday, Asana): a connector the dev has for it, or the text they paste. Save the ticket as it is to `.claude/logs/<KEY>/ticket.md`: the evidence-checker reads it there. A question from the dev is already in § Question.
 2. **Pick the type:** `node .claude/kit/kit.mjs set <KEY> type=<type>` (already `feasibility` from `/shopify-feasibility`).
 
    | type | when |

@@ -305,6 +305,12 @@ writeFileSync(outFile, JSON.stringify({ testResults: files.map((file) => ({ name
   const noTicket = json(app('gate', ID)).problems || [];
   ok('gate wants the ticket read into the change and the outside review recorded', noTicket.some((p) => /app\.mjs ticket GIFT-1/.test(p)) && noTicket.some((p) => /outcome-checker/.test(p)), JSON.stringify(noTicket));
   ok('ticket --also takes Jira keys only', /--also takes Jira keys/.test(app('ticket', ID, '--also', 'not-a-key!').err));
+  // A task from another tracker (Monday, Asana) or pasted text: the same ticket.json, so the quote and Figma checks apply.
+  write('.claude/logs/monday-task.md', '# Gift banner\n\nImplement this section.\nDesign: https://www.figma.com/design/k/gift?node-id=12-34&t=x)\n');
+  const fromFile = app('ticket', ID, '--file', '.claude/logs/monday-task.md');
+  const saved = JSON.parse(read(`.claude/logs/${ID}/ticket.json`))[0];
+  ok('ticket --file saves another tracker\'s task as ticket.json, with its Figma links', fromFile.code === 0 && saved.source === 'file' && saved.summary === 'Gift banner' && /Implement this section/.test(saved.description) && saved.figmaLinks.join() === 'https://www.figma.com/design/k/gift?node-id=12-34&t=x', fromFile.all);
+  ok('ticket --file without a readable file fails clearly', /Can't read/.test(app('ticket', ID, '--file', 'nope.md').err));
   ticket(ID, { figmaLinks: ['https://www.figma.com/design/k/gift?node-id=12-34'] });
   write(C(ID, 'proposal.md'), proposal({ scenarios: [S1, S2], surfaces: SCOPE, attention: '- New scope write_cart_transforms: stores approve it again on the next open.', asked: '| 1 | "reward every cart with a gift" | S1 |' }));
   const para = json(app('gate', ID)).problems || [];

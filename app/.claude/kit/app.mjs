@@ -32,6 +32,7 @@ const HELP = `Usage: node .claude/kit/app.mjs <verb> ...
   quick <ID> --answer "DEV'S WORDS"      make a started change with § Surfaces "none" a quick one
   status <ID> [--json]                   stage, the skill to load, gates, what's open; for an archived ID, what's left
   ticket <ID> [--also <KEY>]             read the change's Jira ticket(s) and keep them in .claude/logs/<ID>/ticket.json
+  ticket <ID> --file <path>              the same from another tracker's task (Monday, Asana) or pasted text saved to a file
                                          (gate checks § Asked's quotes and the Figma frames against it); --also: a ticket the
                                          description points to, quotable in § Asked (its AC and frames stay its own)
   precedent <ID> <words…>                search this and the sibling app repos' archived changes (same target, component,
@@ -2219,6 +2220,20 @@ switch (verb) {
   case 'ticket': {
     const id = normId(rawId);
     const st = readChange(cfg, id);
+    // --file: a task from a tracker other than Jira (Monday, Asana) or pasted text, saved in the same shape jira.mjs
+    // gives, so § Asked's quote check, the Figma rows and blind QA work the same for every source.
+    if (flags.file !== undefined) {
+      if (typeof flags.file !== 'string' || flags.also) fail('Usage: ticket <ID> --file <path to the task text> (not with --also)');
+      let text;
+      try { text = readFileSync(resolve(ROOT, flags.file), 'utf8'); } catch { fail(`Can't read ${flags.file}.`); }
+      const got = [{ key: id, source: 'file', summary: (text.split(/\r?\n/).find((l) => l.trim()) || '').replace(/^#+\s*/, '').trim(), description: text, fields: {}, comments: [],
+        figmaLinks: [...new Set(text.match(/https?:\/\/(?:www\.)?figma\.com\/[^\s)>\]"'`]+/g) || [])] }];
+      mkdirSync(join(LOGS, id), { recursive: true });
+      writeFileSync(ticketFile(id), `${JSON.stringify(got, null, 2)}\n`);
+      print({ saved: `.claude/logs/${id}/ticket.json`, from: flags.file, figmaLinks: got[0].figmaLinks,
+        next: 'Quote every requirement from it in proposal.md § Asked, word for word in "…"; one Figma row per frame the change builds. Client answers that come later: add them to the file and run this again.' });
+      break;
+    }
     // --also: a ticket the description only points to (ASP-2081's description was a link to a comment on another
     // ticket). Its text is quotable in § Asked; its AC and frames stay its own change's.
     const also = typeof flags.also === 'string' ? flags.also.split(/[,\s]+/).map((k) => k.trim().toUpperCase()).filter(Boolean) : flags.also ? fail('Usage: ticket <ID> --also <KEY>[,<KEY>]') : [];
@@ -2226,7 +2241,7 @@ switch (verb) {
     if (badKeys.length) fail(`--also takes Jira keys (ABC-123), got ${badKeys.join(', ')}.`);
     const alsoKeys = [...new Set([...(st.ticketsAlso || []), ...also])];
     const keys = [...new Set([...(st.tickets || []), ...(/^[A-Z][A-Z0-9]+-\d+$/.test(id) ? [id] : [])])];
-    if (!keys.length && !alsoKeys.length) fail(`${id} names no Jira ticket. § Asked quotes what the dev asked for instead (rows starting "Dev:"), or read the ticket it points to: ticket ${id} --also <KEY>.`);
+    if (!keys.length && !alsoKeys.length) fail(`${id} names no Jira ticket. A task from another tracker or pasted text: save it to a file and run ticket ${id} --file <path>. Only the dev's words: § Asked quotes them (rows starting "Dev:"). A Jira ticket it points to: ticket ${id} --also <KEY>.`);
     const got = [...keys, ...alsoKeys.filter((k) => !keys.includes(k))].map((k) => {
       const r = spawnSync(process.execPath, [join(KIT_DIR, 'jira.mjs'), k], { cwd: ROOT, encoding: 'utf8', timeout: 120000 });
       try { return { ...JSON.parse(r.stdout), ...(keys.includes(k) ? {} : { also: true }) }; } catch { fail(`jira.mjs ${k} failed: ${(r.stderr || r.stdout).trim().slice(0, 400)}`); }

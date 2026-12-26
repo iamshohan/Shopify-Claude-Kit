@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.18.2 — 2026-12-26
+
+**Tickets from any tracker.** The kit is moving beyond the team it was built for, and the first dev from another team works from Monday tasks whose only acceptance criterion is "implement this" plus a Figma link. The theme kit refused such a task before reading it, because the task key had to look like a Jira key. This release is the counterpart of app kit 0.7.1.
+
+- **Any task key:** a Jira key (ABC-123), another tracker's item number (Monday, Asana) or a short kebab-case name, as the app kit already allowed. The wrapper and the guard accept the same shapes (`taskKey` in `lib.mjs`, 4 guard self-tests). The check for ticket references left in code runs only for Jira keys.
+- **The ticket is saved to `.claude/logs/<KEY>/ticket.md`** at intake, whatever its source: `jira.mjs`, a connector the dev has, or pasted text. The client's later answers go there too. Blind QA and both checkers read that file. Before, a pasted ticket reached only brief.md, which blind QA may not read, so it got no ticket at all.
+- **A vague ticket with a Figma link:** the design is the spec. Intake writes one AC per part the frames show, marked "(from Figma: <frame>)". Analyze adds the states design.md has, and the dev confirms them at Gate 1. The literal-AC rules then work as before.
+- **Setup:** `jiraBaseUrl` and `ticketPrefixes` only when the team uses Jira.
+- **Where team and client rules go**, now in `.claude/CLAUDE.md`: the repo's root `CLAUDE.md` for the team (committed), `.claude/rules/<name>.md` for yourself (the kit's folder stays out of git), and a `~/.claude/skills/` skill for every repo. Kit updates never touch these.
+
 ## 1.18.1 — 2026-12-23
 
 **QA through the transition, and proof before blame.** These are counterparts of app kit 0.7.0. The app kit's ASP-2069 passed QA twice while removing a product broke checkout: it judged the end state, filed a conflicting message as a note, and named the wrong cause twice.

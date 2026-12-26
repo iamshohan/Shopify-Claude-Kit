@@ -19,10 +19,10 @@ disable-model-invocation: true
    - `node .claude/kit/shopify.mjs validate`, then commit on `kit-onboard` ("Make the app extension-only").
    Tell the dev in one line what you removed.
 4. **Settings: decide them, then write `.claude/app-kit.json` with the Write tool.** The guard shows the dev every value before it's written; that prompt is the confirmation, so don't ask first.
-   - `devStore`: `drip-dev-eho-store.myshopify.com` unless the repo names another dev store. Never a client store.
+   - `devStore`: the dev store the repo names; none named → ask (the Drip CRO team's is `drip-dev-eho-store.myshopify.com`). Never a client store.
    - `appConfig`: the dev app's config when there is one, else `shopify.app.toml`. A dev app guards only against a deploy the dev runs themselves; the guard already stops the agent's.
    - `baseBranch`: the remote's default branch. `verify`: what `detect` suggests (lint, typecheck, build, the repo's tests; never deploy or migrate).
-   - `jiraBaseUrl`: `https://driperium.atlassian.net` unless the repo or the ticket names another. `securityCheck`: leave it out.
+   - `jiraBaseUrl`, only if the team uses Jira: the site the repo or the dev names (the Drip CRO team's is `https://driperium.atlassian.net`). Another tracker needs no setting: tasks come in through a connector or pasted text. `securityCheck`: leave it out.
 5. **Onboard.** On `kit-onboard` (`git switch -c kit-onboard --no-track origin/<baseBranch>`, or the branch step 3 committed on; carry the dev toml along):
    - `node .claude/kit/app.mjs onboard`. A wrong baseline (the dev toml still empty): fix the cause, then `onboard --redo` while `appspec/` isn't committed.
    - Fill `appspec/project.md`, a few factual lines per section, from the repo's own `README.md`, `CLAUDE.md`, `AGENTS.md` and configs ("unknown" rather than a guess). § The client's store vs the dev store: look at the client's public checkout once (kit-browser, add any product, go to checkout: one page or three steps, on a phone width too) and compare with the dev store; ASM-924 measured placement on a dev store laid out differently from the client's. § The client's checkout inventory: ask the dev in one message for the lines you can't read yourself; "unknown" is fine, and propose asks again when a change depends on a line.

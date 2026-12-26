@@ -10,7 +10,7 @@ You check someone else's investigation. You did not write it, and your job is to
 You get the path to `.claude/logs/<KEY>/investigation.md` and the ticket key.
 
 **You may run only read-only commands:**
-- `node .claude/kit/jira.mjs <KEY>` (the ticket)
+- `node .claude/kit/jira.mjs <KEY>` (a Jira ticket; any other tracker's task is in `.claude/logs/<KEY>/ticket.md`, which you may read)
 - `git log`, `git show`, `git blame`, `git diff`
 - `node .claude/kit/shopify.mjs query <name|file> …`
 - `node .claude/kit/recon.mjs`

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.1 — 2026-12-26
+
+**Tickets from any tracker.** This is the counterpart of theme kit 1.18.2. The app kit already accepted any change ID, but only Jira filled `ticket.json`. Without Jira, nothing reached blind QA, § Asked's quote check or the Figma requirement, so the real spec, the design, wasn't enforced.
+
+- **`app.mjs ticket <ID> --file <path>`** saves a task from Monday, Asana or pasted text as `ticket.json`, in the shape `jira.mjs` gives, with its Figma links. The quote check, the Figma rows and blind QA then work as they do for Jira (2 e2e tests).
+- **`app-propose`:** for a ticket that only says "implement this" and links a design, the Figma rows are the requirements, with a row per state and viewport. Behaviour that no AC, Figma frame or client answer asks for stays off by default.
+- **Setup:** no team defaults for the dev store and the Jira site. It asks, and sets `jiraBaseUrl` only when the team uses Jira.
+- **Where team and client rules go**, now in `.claude/CLAUDE.md`: `appspec/project.md` and the root `CLAUDE.md` (committed), `.claude/rules/<name>.md` for yourself, and a `~/.claude/skills/` skill for every repo.
+- Not in this release: renaming the theme kit's "Jira comment" sections, and routing questions to the client. These wait for the first runs from the other team.
+
 ## 0.7.0 — 2026-12-23
 
 **Accepted on the client's checkout, not just the dev store.** ASP-2069 passed QA twice on the dev store, and the dev then found that removing a product broke checkout. Four things on the client's checkout caused it, and the dev store had none of them: a gift app adding lines, a market with its own checkout layout, the client's own checkout rule, and a region redirect. They surfaced only after the estimate. QA also judged the remove by the end state ("cart empty"), filed a conflicting client message as a topic to raise rather than a FAIL, and named the wrong cause twice.

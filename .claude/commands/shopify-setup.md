@@ -32,8 +32,7 @@ If the file exists, show it and ask once whether it's still right (add `chromeWi
 
 - `store`: the `*.myshopify.com` domain. **Ask the dev; never take it from the CLI.** auth-check's `cliLastStore` is only the store the CLI last used, often the previous project's: show it as a hint next to any store this repo names (`shopify.theme.toml`, `--store` in `package.json` scripts), and say when they differ.
 - `storefrontUrl`: the primary domain, from auth-check's `shop.primaryDomain` once the Admin login works. Optional.
-- `jiraBaseUrl`: e.g. `https://driperium.atlassian.net`
-- `ticketPrefixes`: e.g. `["ABC"]`
+- `jiraBaseUrl` and `ticketPrefixes` (e.g. `["ABC"]`), only if the team uses Jira: ask for the site. Another tracker needs no setting: tasks come in through a connector or pasted text.
 - `baseBranch`: the branch the live theme follows (recon `defaultBranch`, the branch with "Update from Shopify" commits)
 - `protectedBranches`: the base branch, plus any branch a CI workflow deploys from (recon `deploy.workflows`) and any branch a published theme is connected to through Shopify's GitHub app. Check each on GitHub: `gh api repos/<owner>/<repo>/branches/<branch> --jq .protected`. `false` is a ✗ (the fix: a branch protection rule requiring PRs, set by a repo admin); without `gh`, list it for the dev to check (Settings → Branches).
 - `branchPattern`: from recon's recent branches, e.g. `{KEY}` → `ABC-123`, or `{key}__dev`

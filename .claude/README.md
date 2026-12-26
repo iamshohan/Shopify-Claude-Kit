@@ -1,8 +1,8 @@
-# Shopify Implementation Kit · v1.18.1
+# Shopify Implementation Kit · v1.18.2
 
 A Claude Code setup for Shopify theme repos.
 
-- **`/shopify-implement <KEY>`** takes a Jira ticket (a winning A/B test, a feature or a bug fix) to a QA'd draft theme: it reads the ticket and the code, asks you only the real calls, gets a file-by-file plan approved, builds on a task branch, pushes to an unpublished copy of the live theme, and checks the draft with measured values.
+- **`/shopify-implement <KEY>`** takes a ticket from Jira, another tracker or pasted text (a winning A/B test, a feature or a bug fix) to a QA'd draft theme: it reads the ticket and the code, asks you only the real calls, gets a file-by-file plan approved, builds on a task branch, pushes to an unpublished copy of the live theme, and checks the draft with measured values.
 - **`/shopify-investigate <KEY or question>`** answers feasibility, debugging and how-does-it-work questions, read-only and with evidence.
 - **`/shopify-feasibility <KEY>`** is the same flow for a ticket nobody has picked up yet: can it be built, what the client actually gets (and how it differs from what they expect), the limitations, the approaches, and an estimate in agentic development hours. Questions only the client can answer go into the Jira comment.
 - **`/shopify-video <KEY>`** makes the client's walkthrough video once QA is accepted: what's new, where it lives in the theme editor, what to watch out for, and a storefront tour. English voice with captions; you approve the storyboard and watch the video before it goes out.

@@ -1,6 +1,6 @@
 ---
-description: Implement a ticket in this Shopify app, scenarios first - a new or changed behaviour, a bug fix, an A/B-gated extension, or maintenance. From a Jira key or a description to an archived, verified change with a PR text and a deploy checklist. Resumable. Run it again with the same ID to continue.
-argument-hint: <JIRA-KEY or short-kebab-id> [description] [--test]
+description: Implement a ticket in this Shopify app, scenarios first - a new or changed behaviour, a bug fix, an A/B-gated extension, or maintenance. From a ticket (Jira, another tracker or pasted text) or a description to an archived, verified change with a PR text and a deploy checklist. Resumable. Run it again with the same ID to continue.
+argument-hint: <ticket key or short-kebab-id> [description] [--test]
 disable-model-invocation: true
 ---
 
@@ -19,7 +19,7 @@ You are running the Shopify App Kit for one change.
 
 ## Every time, before anything else
 
-1. No ID given → run `node .claude/kit/app.mjs list`, ask the dev which change to continue or what to start, and stop until they answer. A description without an ID: pick a short kebab-case ID (e.g. `gift-label`), say it in one line, and go on. A Jira key is the ID itself.
+1. No ID given → run `node .claude/kit/app.mjs list`, ask the dev which change to continue or what to start, and stop until they answer. A description without an ID: pick a short kebab-case ID (e.g. `gift-label`), say it in one line, and go on. A Jira key, or another tracker's item number (Monday, Asana), is the ID itself.
 2. `.claude/app-kit.json` missing → tell the dev to run `/app-setup`, and stop.
 3. Once per session: `node .claude/kit/shopify.mjs cli-check`. Problems → show them and stop: the kit may no longer match the CLI.
 4. Run `node .claude/kit/app.mjs status <ID>`.

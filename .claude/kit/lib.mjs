@@ -65,10 +65,19 @@ export const stagesFor = (st) => (st?.kind === 'investigation' ? INVESTIGATION_S
 const BOOLEAN_FLAGS = new Set(['dry-run', 'json', 'help', 'force', 'no-comments', 'selftest', 'investigate', 'live', 'github', 'none', 'all', 'adopt', 'test', 'check', 'skip-ignored', 'quick']);
 export const parseArgs = parseArgsWith(BOOLEAN_FLAGS);
 
+export const isJiraKey = (key) => /^[A-Z][A-Z0-9]+-\d+$/i.test(String(key || ''));
+
+/** A task key: a Jira key (ABC-123, upper-cased), or any other tracker's item number or a short kebab-case name. Null if neither. */
+export function taskKey(raw) {
+  const s = String(raw || '').trim();
+  if (isJiraKey(s)) return s.toUpperCase();
+  // Monday and Asana items are plain numbers; teams without a tracker name the task.
+  if (/^[a-z0-9][a-z0-9-]{1,59}$/.test(s) && !s.endsWith('-')) return s;
+  return null;
+}
+
 export function normKey(raw) {
-  const key = String(raw || '').trim().toUpperCase();
-  if (!/^[A-Z][A-Z0-9]+-\d+$/.test(key)) fail(`"${raw}" is not a Jira key (expected something like ABC-123).`);
-  return key;
+  return taskKey(raw) ?? fail(`"${raw}" isn't a task key. Use the ticket's key (ABC-123), the task's number in your tracker (1234567890), or a short kebab-case name (hero-banner).`);
 }
 
 /** True if a theme name contains the key (or branch) as a whole word: ABC-12 matches "ABC-12 hero", not a teammate's "ABC-123". */

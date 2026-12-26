@@ -14,7 +14,7 @@ You are running a read-only investigation with the Shopify Implementation Kit. A
 2. **`.claude/shopify-kit.json` missing** → tell the dev to run `/shopify-setup` first, and stop.
 3. **Once per session,** run `node .claude/kit/shopify.mjs cli-check`. If it reports problems (exit 2), read each one's "Affects:". Stop and tell the dev to run `/shopify-update` only when one affects what investigations use: `query`, `pull-live`, `fetch`, `auth-check` or docs lookups. Otherwise mention them in one line and go on. Pass on its `warnings` the same way (usually a theme login to renew, which `pull-live` needs).
 4. **The key:**
-   - A ticket key in the arguments (like `ABC-123`) → use it.
+   - A task key in the arguments (a Jira key like `ABC-123`, another tracker's item number, or a short kebab-case name) → use it.
    - Only a question → use `INV-<month><day><hour><minute>`, for example `INV-10201530`.
 5. **Run `node .claude/kit/kit.mjs status <KEY>`.**
    - **"not started":** run `node .claude/kit/kit.mjs start <KEY> --investigate`. Then, if the dev gave a question, write it under § Question in `.claude/logs/<KEY>/investigation.md` in their words.

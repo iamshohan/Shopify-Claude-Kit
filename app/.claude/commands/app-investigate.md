@@ -1,6 +1,6 @@
 ---
 description: Investigate this Shopify app, read-only. A question (how does X work, where is Y handled, why does Z happen) gets an answer with evidence. A ticket gets a feasibility check before anyone picks it up - what the client will get, the approaches, an estimate in agentic development hours, and the client's open questions as a draft Jira comment.
-argument-hint: <JIRA-KEY or question>
+argument-hint: <ticket key or question>
 disable-model-invocation: true
 ---
 
@@ -21,7 +21,7 @@ Open with the answer in one or two lines; then the evidence; then what couldn't 
 
 ## A ticket: feasibility and estimate
 
-`node .claude/kit/jira.mjs <KEY>` for the ticket. Then, in investigation.md:
+`node .claude/kit/jira.mjs <KEY>` for a Jira ticket; another tracker's task (Monday, Asana) through a connector the dev has, or the text they paste. Then, in investigation.md:
 - **Requirements:** one per acceptance criterion, quoted, with an owner: **Dev** (how it's built: decide it, as the approaches table) or **Client** (what customers see, content, money: a question for the client, unless the ticket settles it).
 - **What the client gets:** per requirement and per surface it touches (checkout steps, the thank-you page, customer accounts, the admin, the storefront), what the client will actually see: position, look (Shopify's checkout styling, not the theme's), behaviour, where it's edited, and how that differs from what they expect. Look up where each extension target renders before calling it feasible. What needs Shopify Plus.
 - **What's already in the client's checkout:** `appspec/project.md` § The client's checkout inventory: the lines this ticket can meet, each checked or marked Unknown. Look at the client's checkout with the ticket's own products and markets: what's found after the estimate costs hours it doesn't have.

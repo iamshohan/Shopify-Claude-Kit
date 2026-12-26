@@ -1,6 +1,6 @@
 # Shopify-Claude-Kit
 
-Claude Code automation kits for Shopify development: the theme kit takes a Jira ticket in a theme repo to a QA'd draft theme, and the app kit takes an app change from approved scenarios to a verified branch with its deploy checklist. What makes them different, and how the team adopts them: [docs/team-overview.md](docs/team-overview.md).
+Claude Code automation kits for Shopify development: the theme kit takes a ticket (Jira, another tracker or pasted text) in a theme repo to a QA'd draft theme, and the app kit takes an app change from approved scenarios to a verified branch with its deploy checklist. What makes them different, and how the team adopts them: [docs/team-overview.md](docs/team-overview.md).
 
 ## Install
 

@@ -13,7 +13,7 @@ Type them in Claude Code's prompt; pasted as text they don't start.
 
 | Command | For |
 | --- | --- |
-| `/app-setup` | Once per repo and person: checks the CLI and the guard, writes `.claude/app-kit.json` (dev store, app config, verify commands, Jira URL), onboards the app. Run it again for a health check. |
+| `/app-setup` | Once per repo and person: checks the CLI and the guard, writes `.claude/app-kit.json` (dev store, app config, verify commands, the Jira URL if the team uses Jira), onboards the app. Run it again for a health check. |
 | `/app-implement <KEY>` | Implement a ticket. The agent picks the type: a new or changed behaviour, a bug fix (failing test first), an A/B-gated extension (with the test's own variation and control code in `abtest/<ID>/`), or maintenance (no behaviour change). Run it again with the same ID to continue. |
 | `/app-investigate <KEY or question>` | Read-only: how does X work, or is a ticket feasible and how long would it take. |
 

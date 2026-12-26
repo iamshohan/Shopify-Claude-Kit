@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { join, dirname, relative, resolve } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import {
-  ROOT, KIT_DIR, LOGS, KIT_VERSION, STAGES, stagesFor, THEME_DIRS, MERCHANT_JSON, print, fail, parseArgs, normKey, now, run, git, currentBranch,
+  ROOT, KIT_DIR, LOGS, KIT_VERSION, STAGES, stagesFor, THEME_DIRS, MERCHANT_JSON, print, fail, parseArgs, normKey, isJiraKey, now, run, git, currentBranch,
   readConfig, readState, writeState, owner, branchFor, protectedBranches, storefrontPath, parseCliJson, diagnosticJson, ignoreMatcher, TEST_SUFFIX,
   effectiveBase, namesKey, unMsys, unMsysFrom, mutationProblems, shopifyIgnore, themeDigest, retryDelay,
   authSessionProps, execErrorProps, lastVerified,
@@ -682,7 +682,8 @@ function branchDiff(st) {
 function ticketRefs(key, st) {
   const base = effectiveBase(st, readConfig({ required: false }), 'HEAD');
   const diff = git(['diff', '-U0', '--no-renames', '--relative', base, 'HEAD', '--', ...THEME_DIRS], { allowFail: true });
-  const ticket = new RegExp(`\\b${key.split('-')[0]}-\\d+\\b`, 'i');
+  // Only a Jira key has a project prefix whose other tickets could be named in code.
+  const ticket = isJiraKey(key) ? new RegExp(`\\b${key.split('-')[0]}-\\d+\\b`, 'i') : /$^/;
   // Only lines with a comment marker: "Q4" or "AC 2" could be real text elsewhere. A ticket key never is.
   const comment = /\/\/|\/\*|^\s*\*|<!--|\{%-?\s*(comment|#)/;
   const planRef = /\bAC ?\d+\b|\bQ\d+\b/;

@@ -1,12 +1,12 @@
 ---
-description: Implement a Jira ticket in this Shopify theme (a winning A/B test, a feature, or a bug fix) from ticket to a QA'd draft theme. Resumable. Run it again with the same key to continue.
+description: Implement a ticket (Jira, another tracker, or pasted text) in this Shopify theme (a winning A/B test, a feature, or a bug fix) from ticket to a QA'd draft theme. Resumable. Run it again with the same key to continue.
 argument-hint: <TICKET-KEY> [stage] [--test]
 disable-model-invocation: true
 ---
 
 # /shopify-implement $ARGUMENTS
 
-You are running the Shopify Implementation Kit for one Jira ticket. The work moves through nine stages. A script keeps track of where you are, so you never have to remember it.
+You are running the Shopify Implementation Kit for one ticket. Its key is a Jira key (ABC-123), another tracker's item number (Monday, Asana), or a short kebab-case name the dev picks. The work moves through nine stages. A script keeps track of where you are, so you never have to remember it.
 
 ## Every time, before anything else
 

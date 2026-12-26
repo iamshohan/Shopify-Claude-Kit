@@ -10,7 +10,7 @@ import { basename, dirname, join, resolve, relative, isAbsolute } from 'node:pat
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 // The wrapper's own argv parser and mutation check: the guard must read a command exactly as the wrapper will run it.
-import { parseArgs, mutationProblems, sealDigest, SEAL_FILE, TEST_SUFFIX, MERCHANT_JSON, protectedBranches as branchesFrom } from '../kit/lib.mjs';
+import { parseArgs, mutationProblems, sealDigest, SEAL_FILE, TEST_SUFFIX, MERCHANT_JSON, protectedBranches as branchesFrom, taskKey } from '../kit/lib.mjs';
 // The shell reader and the rules both kits share: kit/guard-core.mjs, generated from shared/ in the kit repo.
 import {
   stripMessageBodies, segments, stripRedirects, program, redirects, substitutes, realPath, gitCommand, cdArg, dirAfter, innerCommand, onlyReadsText,
@@ -142,8 +142,8 @@ function wrapperDecision(segs, ctx) {
     if (call.flags['dry-run']) continue;
     // Anything else in the command could change the file between this prompt and the run.
     if (segs.length > 1 || /[$`]/.test(seg)) return { decision: 'deny', reason: `Run ${verb} as its own command, with literal values: then what the dev approves is exactly what runs.` };
-    const key = String(call._[1] || '').toUpperCase();
-    if (!/^[A-Z][A-Z0-9]+-\d+$/.test(key)) return { decision: 'ask', reason: `"${call._[1] ?? ''}" isn't a Jira key; the wrapper will refuse it. (${seg.trim()})` };
+    const key = taskKey(call._[1]);
+    if (!key) return { decision: 'ask', reason: `"${call._[1] ?? ''}" isn't a task key; the wrapper will refuse it. (${seg.trim()})` };
     if (verb === 'delete-draft') {
       const draft = ctx.state(key)?.draft || {};
       return {
@@ -1012,6 +1012,10 @@ function selftest() {
   const checks = [
     [decide(bash(kit(`mutate ${K} ${M}/ok.graphql --vars ${M}/ok.vars.json`)), ctx()).seal?.sha === sealDigest(FILES[`${M}/ok.graphql`], FILES[`${M}/ok.vars.json`]), 'mutate seal holds the digest of file + variables'],
     [decide(bash(kit(`delete-draft ${K}`)), ctx()).seal?.themeId === 5, 'delete-draft seal holds the theme id shown'],
+    [decide(bash(kit(`delete-draft ${K.toLowerCase()}`)), ctx()).seal?.themeId === 5, 'a lower-case Jira key finds the same task as the wrapper does'],
+    [!/isn't a task key/.test(decide(bash(kit('delete-draft 1234567890')), ctx()).reason), 'a tracker item number (Monday, Asana) is a task key'],
+    [!/isn't a task key/.test(decide(bash(kit('delete-draft hero-banner')), ctx()).reason), 'a kebab-case task name is a task key'],
+    [/isn't a task key/.test(decide(bash(kit('delete-draft Hero_Banner')), ctx()).reason), 'anything else is refused before the wrapper sees it'],
     [/store:.*→.*b\.myshopify\.com.*the store every kit command acts on/.test(decide(write(CONFIG_REL, '{"store":"b.myshopify.com","baseBranch":"main"}'), ctx()).reason), 'config prompt names the changed setting'],
     [/chromeWithoutAsking:.*definitions.*without asking each time/.test(decide(write(CONFIG_REL, '{"store":"b.myshopify.com","baseBranch":"main","chromeWithoutAsking":["definitions"]}'), ctx()).reason), 'config prompt names a standing yes for Chrome steps'],
     [/echo hi/.test(decide(bash(`node .claude/kit/shopify.mjs future-verb ${K} && echo hi`), ctx()).reason), 'an unknown-verb prompt shows the whole command'],

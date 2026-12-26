@@ -14,8 +14,11 @@ user-invocable: false
 1. **Start from current code.** `git fetch origin`, then look for a local or remote branch matching the key, ignoring case (`git branch --list`, `git ls-remote --heads origin`).
    - One exists → tell the dev now (a teammate may have started). Reuse it when it holds only this task's commits, and say so; ask otherwise. Record it: `kit.mjs set <KEY> branch=<name> base=<sha of git merge-base origin/<baseBranch> origin/<name>>`.
    - The checked-out commit isn't `origin/<baseBranch>`: with a clean tree, switch to it and say so (the plan is made against the code the build starts from). With uncommitted changes, ask: never switch over them.
-2. **Read the ticket:** `node .claude/kit/jira.mjs <KEY>`. Missing credentials: pass on its fix or ask the dev to paste the ticket text. Don't guess requirements.
-3. **Related tickets:** up to three with `--no-comments`, from the summary, links, parent and `mentionedKeys`. An A/B implementation ticket usually links the A/B test ticket, which holds the design, variations and targeting: read it (with comments if decisions seem to be there). Skip process tickets ("Resolve a new Comment in …", "… is ready for Client Review", "… is Ready to Launch"). Can't tell which is the A/B test: ask.
+2. **Read the ticket and save it** as it is to `.claude/logs/<KEY>/ticket.md` (blind QA and the checkers read the ticket only from there):
+   - A Jira key: `node .claude/kit/jira.mjs <KEY>`. Missing credentials: pass on its fix or ask the dev to paste the ticket text.
+   - Any other tracker (Monday, Asana, a chat thread): a connector the dev has for it, or the text the dev pastes. Ask once for what you can't read: the description, comments, attachments and Figma links.
+   - Client answers that come later go under `## Client answers` in ticket.md, with who said it. Don't guess requirements.
+3. **Related tickets (Jira):** up to three with `--no-comments`, from the summary, links, parent and `mentionedKeys`. An A/B implementation ticket usually links the A/B test ticket, which holds the design, variations and targeting: read it (with comments if decisions seem to be there). Skip process tickets ("Resolve a new Comment in …", "… is ready for Client Review", "… is Ready to Launch"). Can't tell which is the A/B test: ask.
 4. **Work type:** `node .claude/kit/kit.mjs set <KEY> type=<type>`, and tell the dev; if two fit, ask.
 
    | type | when |
@@ -34,11 +37,11 @@ user-invocable: false
 
    The variation and the code's location go in `brief.md` § Asked.
 7. **Bug fixes only.** Steps to reproduce, the page URL, expected vs actual: ask for what's missing.
-8. **Figma.** A **feature** whose ticket links its design (`jira.mjs` lists `figmaLinks`): `kit.mjs set <KEY> design.figma=<link>`; several files → ask which is final. A/B ports and bug fixes skip this (the winning code is the source); a design check can still be added at QA.
+8. **Figma.** A **feature** whose ticket links its design (`jira.mjs` lists `figmaLinks`; otherwise the links in ticket.md): `kit.mjs set <KEY> design.figma=<link>`; several files → ask which is final. A/B ports and bug fixes skip this (the winning code is the source); a design check can still be added at QA.
 9. **Write `brief.md` § Asked**, under the headings in the file:
    - type, tickets, and the winning variation with its code location (A/B ports)
    - a summary of three lines at most
-   - **numbered acceptance criteria quoted from the tickets, not paraphrased**; mark inferred ones "(inferred)"
+   - **numbered acceptance criteria quoted from the tickets, not paraphrased**; mark inferred ones "(inferred)". **The ticket only says "implement this" and links a design:** the design is the spec. Write one AC per part the frames show, each marked "(from Figma: <frame>)", and add the states the frames show at analyze (mobile, open/closed, empty). Gate 1 confirms them with the dev, and the client's answers become AC marked "(client: <who>)".
    - scope: pages and templates, locales and markets, devices
    - **what the tickets say should be editable**: one row per line about who may change what, quoted in full with its AC number. Don't narrow a line to the part a neighbouring AC mentions ("manage the mobile navigation without developer support" covers the whole navigation, images, icons and utility links included). "none" if no line says so.
    - what's unclear (list only; questions are asked in the plan stage), not what an editability line already settles.
@@ -54,7 +57,7 @@ user-invocable: false
    - `abtest-analyst` (A/B ports): KEY, the A/B code path, the winning variation, the acceptance criteria.
    - `design-extractor` (a Figma design in status): KEY, the Figma link and frames, target pages, viewports in scope, acceptance criteria.
 2. **Write § Found** from the reports, under its headings: recon's commit stamp; the A/B inventory (ports); the render path per target page; the closest existing pattern and how it works; the repo facts that change how the task is built (CSS/JS approach, the cart and event contract, the build step, what git tracks, minified files, `.context.*` siblings, an experiment tool targeting the same element); risks. Keep the citations; cut what the plan won't need; under about 150 lines.
-3. **Write `design.md`** (Figma design only): copy `.claude/kit/templates/design.md` to `.claude/logs/<KEY>/design.md` and fill it from the extractor's report, then fill § Differs yourself from the recon and analyst reports (a colour not in the theme's schemes, a size off its type scale, a value the winner changed). Add one line to § Found: "Design: design.md, N elements, M spacing checks".
+3. **Write `design.md`** (Figma design only): copy `.claude/kit/templates/design.md` to `.claude/logs/<KEY>/design.md` and fill it from the extractor's report, then fill § Differs yourself from the recon and analyst reports (a colour not in the theme's schemes, a size off its type scale, a value the winner changed). Add one line to § Found: "Design: design.md, N elements, M spacing checks". AC marked "(from Figma …)": add one for each state or viewport design.md has that they miss.
    - **Save the extractor's JSON** as `.claude/logs/<KEY>/design-checks.json`, as it is.
    - **Pick the mode** and record it: `kit.mjs set <KEY> design.mode=exact|reference`, with the reason in design.md's Mode line. **exact:** the build must reproduce the design and Figma is its only spec (a new custom component with no code to follow, a landing or campaign section, complex UI, a ticket that says match Figma); QA audits every value. **reference:** the build mostly reuses the theme's sections, schemes and type scale, so Figma shows layout and content; QA checks layout, order and visibility. Unsure: exact (its QA is one audit call per viewport).
    - **Tell the dev in one line** how to switch: "Design check: exact (new custom section, Figma is the only spec). Say 'reference' to check layout only." Don't ask; switch if they reply.
