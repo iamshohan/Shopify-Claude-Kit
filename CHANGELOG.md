@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **No GitHub CLI.** Handoff gives the dev GitHub's compare link (`…/compare/<base>...<branch>?expand=1`), which opens the PR form for the branch; the dev pastes the PR text and creates it. Setup lists the branches to check for protection instead of querying them. Before, handoff checked for `gh` on every run and reported it missing. The guard still refuses `gh` merges for anyone who has it installed. App kit: the same change.
+
 ## 1.18.2 — 2026-12-26
 
 **Tickets from any tracker.** The kit is moving beyond the team it was built for, and the first dev from another team works from Monday tasks whose only acceptance criterion is "implement this" plus a Figma link. The theme kit refused such a task before reading it, because the task key had to look like a Jira key. This release is the counterpart of app kit 0.7.1.

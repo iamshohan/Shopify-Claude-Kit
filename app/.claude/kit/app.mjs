@@ -1243,7 +1243,7 @@ function archivedNext(cfg, id, st, to) {
     st.test ? '(test run: no push)' : (uncommitted || behind) && `git push -u origin ${st.branch}`,
     `PR text and deploy checklist: ${to}/handoff.md`,
     st.stackedOn && run('git', ['cat-file', '-e', `origin/${cfg.baseBranch}:${specPaths(cfg).surfaces}`]).code !== 0 && `merge ${st.stackedOn} into ${cfg.baseBranch} first, with a merge commit (a squash merge would make this PR repeat the onboarding)`,
-    !st.test && githubRepo() && `open the PR: https://github.com/${githubRepo()}/compare/${cfg.baseBranch}...${st.branch}?expand=1 (with gh: gh pr create --draft --base ${cfg.baseBranch} --head ${st.branch} --body-file ${to}/handoff.md)`,
+    !st.test && githubRepo() && `open the PR: https://github.com/${githubRepo()}/compare/${cfg.baseBranch}...${st.branch}?expand=1`,
   ].filter(Boolean);
 }
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **No GitHub CLI.** Handoff's compare link is the PR route, and setup's branch-protection step is a one-line tip. The guard still refuses `gh` merges. Theme kit: the same change.
+
 ## 0.7.1 — 2026-12-26
 
 **Tickets from any tracker.** This is the counterpart of theme kit 1.18.2. The app kit already accepted any change ID, but only Jira filled `ticket.json`. Without Jira, nothing reached blind QA, § Asked's quote check or the Figma requirement, so the real spec, the design, wasn't enforced.
